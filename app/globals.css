@@ -1204,3 +1204,273 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
   color:#a5a5a0!important;
   opacity:1!important;
 }
+
+
+/* Practice Metronome */
+.muverse-app .yp-formation-map > .yp-metronome { order: 11; grid-column: 1 / -1; }
+.yp-metronome {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid #e4e4dc;
+}
+.yp-metronome__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.yp-metronome__toggle {
+  cursor: pointer;
+  padding: 6px 12px !important;
+  min-height: 38px !important;
+  font-size: 13px;
+}
+.yp-metronome__toggle.is-active {
+  background: var(--lime) !important;
+  color: #111 !important;
+}
+.yp-metronome__badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+}
+.yp-metronome__toggle.is-active .yp-metronome__badge {
+  background: rgba(17, 17, 17, 0.12);
+}
+.yp-metronome__beats {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.yp-metronome__dot {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #e6e6de;
+  color: #555;
+  font-size: 11px;
+  font-weight: 800;
+  transition: transform 0.08s ease, background-color 0.08s ease, color 0.08s ease;
+}
+.yp-metronome__dot.is-active {
+  background: #171717;
+  color: #fff;
+  transform: scale(1.1);
+}
+.yp-metronome__dot.is-accent {
+  background: var(--lime);
+  color: #111;
+  transform: scale(1.16);
+}
+.yp-metronome__expand {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #d7d7cf;
+  border-radius: 999px;
+  background: transparent;
+  color: #333;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.yp-metronome__body {
+  display: grid;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid #e4e4dc;
+}
+.yp-metronome__bpm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yp-metronome__bpm-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #333;
+}
+.yp-metronome__stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #d7d7cf;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #fff;
+}
+.yp-metronome__stepper button {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: #171717;
+  font-weight: 800;
+  cursor: pointer;
+}
+.yp-metronome__stepper input {
+  width: 52px;
+  border: 0;
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+  color: #171717;
+  background: transparent;
+}
+.yp-metronome__tap {
+  min-height: 32px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #171717;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.yp-metronome__slider {
+  width: 100%;
+  accent-color: #171717;
+}
+.yp-metronome__sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.yp-metronome__beat1 {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid #d7d7cf;
+  border-radius: 999px;
+  background: #fff;
+  color: #171717;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.yp-metronome__nudge {
+  display: inline-flex;
+  gap: 4px;
+}
+.yp-metronome__nudge button {
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid #d7d7cf;
+  border-radius: 999px;
+  background: transparent;
+  color: #333;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.yp-metronome__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.yp-metronome__status {
+  color: #5a5a54;
+  font-size: 12px;
+}
+.yp-metronome__volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #5a5a54;
+}
+.yp-metronome__volume input {
+  width: 84px;
+  accent-color: #171717;
+}
+
+:root[data-theme="dark"] .yp-metronome {
+  background: #232323;
+  border-color: #3b3b3b;
+}
+:root[data-theme="dark"] .yp-metronome__dot {
+  background: #363636;
+  color: #bbb;
+}
+:root[data-theme="dark"] .yp-metronome__dot.is-active {
+  background: #f7f7f2;
+  color: #111;
+}
+:root[data-theme="dark"] .yp-metronome__expand,
+:root[data-theme="dark"] .yp-metronome__nudge button {
+  border-color: #4a4a4a;
+  color: #f0f0ea;
+}
+:root[data-theme="dark"] .yp-metronome__body {
+  border-top-color: #3b3b3b;
+}
+:root[data-theme="dark"] .yp-metronome__bpm-label,
+:root[data-theme="dark"] .yp-metronome__status,
+:root[data-theme="dark"] .yp-metronome__volume {
+  color: #d5d5cf;
+}
+:root[data-theme="dark"] .yp-metronome__stepper,
+:root[data-theme="dark"] .yp-metronome__beat1 {
+  background: #141414;
+  border-color: #4a4a4a;
+  color: #f7f7f2;
+}
+:root[data-theme="dark"] .yp-metronome__stepper button,
+:root[data-theme="dark"] .yp-metronome__stepper input {
+  color: #f7f7f2;
+}
+:root[data-theme="dark"] .yp-metronome__tap {
+  background: var(--lime);
+  color: #111;
+}
+:root[data-theme="dark"] .yp-metronome__slider,
+:root[data-theme="dark"] .yp-metronome__volume input {
+  accent-color: var(--lime);
+}
+.yp-metronome__detect {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lime);
+  color: #111;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.yp-metronome__detect:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.yp-metronome__detect-msg {
+  font-size: 12px;
+  color: #4b5563;
+}
+.yp-metronome__detect-msg.is-done {
+  color: #15803d;
+}
+.yp-metronome__detect-msg.is-error {
+  color: #b91c1c;
+}
+:root[data-theme="dark"] .yp-metronome__detect-msg {
+  color: #c7c7c0;
+}
+:root[data-theme="dark"] .yp-metronome__detect-msg.is-done {
+  color: #86efac;
+}
+:root[data-theme="dark"] .yp-metronome__detect-msg.is-error {
+  color: #fca5a5;
+}

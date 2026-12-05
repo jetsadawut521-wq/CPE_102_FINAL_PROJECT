@@ -125,6 +125,25 @@ class FastTest(unittest.TestCase):
         energy[:] = .01
         self.assertEqual(fast.refine_boundaries(span, novelty, energy)[0][0], 39)
 
+    def test_estimate_tempo_and_start_detects_bpm_and_offset(self):
+        rate = fast.RATE
+        samples = np.zeros(rate * 16, dtype=np.float32)
+        # 2.0s intro silence, then 120 BPM drum-like pulses (every 0.5s)
+        pulse_len = int(0.06 * rate)
+        t_pulse = np.arange(pulse_len) / rate
+        pulse = (np.sin(2 * np.pi * 220 * t_pulse) * np.exp(-t_pulse * 40)).astype(np.float32)
+        for beat in range(24):
+            idx = int((2.0 + beat * 0.5) * rate)
+            if idx + pulse_len <= len(samples):
+                samples[idx:idx + pulse_len] += pulse
+
+        tempo = fast.estimate_tempo_and_start(samples, rate=rate)
+        self.assertIsNotNone(tempo)
+        self.assertAlmostEqual(tempo["bpm"], 120, delta=2)
+        self.assertGreaterEqual(tempo["songStartSec"], 1.7)
+        self.assertLessEqual(tempo["songStartSec"], 2.3)
+        self.assertAlmostEqual(tempo["firstBeatSec"], 2.0, delta=0.15)
+
 
 if __name__ == "__main__":
     unittest.main()

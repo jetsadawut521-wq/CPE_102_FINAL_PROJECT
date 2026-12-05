@@ -78,6 +78,17 @@ def cpu_threads():
     return max(1, min(available, requested))
 
 
+def valid_tempo(value):
+    if not isinstance(value, dict):
+        return False
+    bpm = value.get("bpm")
+    first_beat = value.get("firstBeatSec")
+    song_start = value.get("songStartSec")
+    return (isinstance(bpm, (int, float)) and math.isfinite(bpm) and 40 <= bpm <= 240 and
+            isinstance(first_beat, (int, float)) and math.isfinite(first_beat) and 0 <= first_beat <= 900 and
+            isinstance(song_start, (int, float)) and math.isfinite(song_start) and 0 <= song_start <= 900)
+
+
 def valid_segments(value):
     if not isinstance(value, list) or len(value) > 200:
         return False
@@ -313,6 +324,8 @@ def run_job(video_id):
                        and isinstance(v, (str, int))}
             print(f"[audio] {video_id}: fast summary {json.dumps(summary)}", flush=True)
         job = {"status": "ready", "engine": ENGINE, "segments": result["segments"]}
+        if valid_tempo(result.get("tempo")):
+            job["tempo"] = result["tempo"]
     except Exception as error:
         if process is not None:
             stop_process(process)

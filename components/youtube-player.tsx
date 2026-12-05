@@ -9,6 +9,7 @@ import { YT_STATE, formatTime, loadYouTubeApi, type YTEvent, type YTPlayer } fro
 import type { AutoSegment } from "@/lib/highlight-analysis";
 import { readSavedFormations, readStageCalibration, saveFormations, saveStageCalibration,
   type FormationPoint as SavedFormationPoint, type FormationSnapshot as SavedFormationSnapshot, type StageCorner as SavedStageCorner } from "@/lib/analysis-storage";
+import MetronomePanel from "@/components/metronome-panel";
 import "./youtube-player.css";
 
 interface Props {
@@ -116,6 +117,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   const [duration, setDuration] = useState(0);
   const [focusCountdown, setFocusCountdown] = useState<number | null>(null);
   const [seeking, setSeeking] = useState(false);
+  const [seekVersion, setSeekVersion] = useState(0);
 
   // Beep once whenever the visible Random Dance countdown changes (3, 2, 1).
   useEffect(() => {
@@ -742,7 +744,10 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     if (!seeking) return;
     playerRef.current?.seekTo(time, true);
     setSeeking(false);
+    setSeekVersion((v) => v + 1);
   };
+
+  const getLiveVideoTime = useCallback(() => safe(playerRef.current?.getCurrentTime()), []);
 
   const stopFormationAnalysis = useCallback(() => {
     formationAbortRef.current?.abort();
@@ -1271,6 +1276,15 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
               </div>
               <label className="yp-volume-control">{tr("Volume", "เสียง")} <input type="range" min={0} max={100} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} /></label>
             </div>
+            <MetronomePanel
+              videoId={videoId}
+              playing={playing}
+              rate={rate}
+              getVideoTime={getLiveVideoTime}
+              currentTime={time}
+              seekVersion={seekVersion}
+              language={language}
+            />
             <div className="yp-formation-tools">
               {!calibrationArmed ? <button type="button" className="yp-position-button" onClick={beginStageCalibration}>
                 {stageCorners.length === 4 ? "Position · Edit floor corners" : "Position · Mark 4 points"}

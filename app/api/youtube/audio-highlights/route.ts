@@ -35,9 +35,26 @@ export async function GET(req: NextRequest) {
     const data = await response.json();
     if (!["queued", "processing", "ready", "failed"].includes(data.status)) throw Error("Invalid job status");
     const engine = data.engine === "fast" ? "fast" : "full";
+    const tempo =
+      data.status === "ready" &&
+      data.tempo &&
+      typeof data.tempo.bpm === "number" &&
+      Number.isFinite(data.tempo.bpm) &&
+      typeof data.tempo.firstBeatSec === "number" &&
+      Number.isFinite(data.tempo.firstBeatSec)
+        ? {
+            bpm: Math.min(240, Math.max(40, Math.round(data.tempo.bpm))),
+            firstBeatSec: Math.max(0, Number(data.tempo.firstBeatSec.toFixed(3))),
+            songStartSec:
+              typeof data.tempo.songStartSec === "number" && Number.isFinite(data.tempo.songStartSec)
+                ? Math.max(0, Number(data.tempo.songStartSec.toFixed(3)))
+                : Math.max(0, Number(data.tempo.firstBeatSec.toFixed(3))),
+          }
+        : undefined;
     return NextResponse.json({ status: data.status, engine,
       ...(["processing", "failed"].includes(data.status) && ["downloading", "decoding", "separating", "features", "loading-model", "analyzing"].includes(data.stage) ? { stage: data.stage } : {}),
       ...(data.status === "failed" && workerReasons.has(data.reason) ? { reason: data.reason } : {}),
+      ...(tempo ? { tempo } : {}),
       segments: data.status === "ready" ? audioChoruses(data.segments, engine) : [] });
   } catch {
     // Optional audio worker errors must not break existing metadata highlights.
