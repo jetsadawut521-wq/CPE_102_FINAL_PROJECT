@@ -29,6 +29,9 @@ export function useAccount(options: { requireLogin?: boolean } = {}) {
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    try {
+      window.localStorage.removeItem("muverse:analysis-user"); // ให้ผลวิเคราะห์ในเบราว์เซอร์ไม่ติดไปบัญชีถัดไป
+    } catch { /* ignore */ }
     window.location.href = "/login";
   }
 

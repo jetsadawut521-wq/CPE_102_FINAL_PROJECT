@@ -151,13 +151,15 @@ export function useAutoHighlights(videoId: string | undefined): {
       // Random Dance reads the persisted, displayed result. Audio-selected
       // highlights can differ from the initial lyrics/comment response, so
       // keep storage in sync with the exact ranges shown to the user.
+      // audioDone = วิเคราะห์เสียงจบแล้ว (สำเร็จหรือใช้ไม่ได้) ผลนี้ถือว่าครบ ส่งให้เซิร์ฟเวอร์ล็อกเป็นผลหลัก
+      const audioDone = audio.id === videoId && !audio.pending;
       const saved = readSavedHighlights(videoId);
-      if (JSON.stringify(saved) !== JSON.stringify(accepted)) {
-        saveAnalyzedHighlights(videoId, accepted);
+      if (JSON.stringify(saved) !== JSON.stringify(accepted) || audioDone) {
+        saveAnalyzedHighlights(videoId, accepted, audioDone);
       }
     }
     setShown(old => old.id === videoId && old.segments === accepted ? old : { id: videoId, segments: accepted });
-  }, [videoId, proposed]);
+  }, [videoId, proposed, audio.id, audio.pending]);
 
   const saveEdits = useCallback((segments: AutoSegment[]) => {
     if (!videoId) return;

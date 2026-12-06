@@ -12,12 +12,13 @@ import YouTubeSearch from "@/components/youtube-search";
 import { useWatchHistory } from "@/lib/use-watch-history";
 import { useAutoHighlights } from "@/lib/auto-highlights";
 import { classifyVideo } from "@/lib/search-category";
-import { readSavedFormations, readSavedHighlights } from "@/lib/analysis-storage";
+import { isSynced, readSavedFormations, readSavedHighlights, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
 import { DEFAULT_LIKED_COLOR, DEFAULT_PLAYLIST_COLOR, DEFAULT_PLAYLIST_ICON, isLikedId, usePlaylists, type PlayMode, type Playlist } from "@/lib/playlist";
 import type { VideoItem } from "@/lib/youtube";
 import { useAccount } from "@/lib/use-account";
 import ProfileRow from "@/components/profile-row";
 import ReportButton from "@/components/report-button";
+import AnalysisActions from "@/components/analysis-actions";
 
 const MODE_KEY = "muverse:playmode";
 const PLAYLIST_COLORS = ["#ff7738", "#c9f45b", "#b894ff", "#45d5ee", "#ff5a9d", "#4d8dff", "#ffd84d", "#63dba0"];
@@ -189,6 +190,18 @@ export default function Page() {
     return () => window.removeEventListener("muverse:analysis-updated", refresh);
   }, []);
 
+  // ผลวิเคราะห์ส่วนกลาง: ผูกกับบัญชีที่ล็อกอิน แล้วดึงผลของคลิปในเพลย์ลิสต์ทั้งหมดมาไว้ก่อน (Random Dance ต้องรู้ว่าคลิปไหนพร้อม)
+  const accountId = account.user?.id ?? null;
+  useEffect(() => {
+    if (accountId === null) return;
+    setAnalysisUser(accountId);
+  }, [accountId]);
+  useEffect(() => {
+    if (accountId === null || (activeView !== "random" && activeView !== "playlists")) return;
+    const ids = [...pl.playlists, ...BUILT_IN_RECOMMENDED].flatMap((playlist) => playlist.items.map((video) => video.id));
+    void syncAnalysis(ids);
+  }, [accountId, activeView, pl.playlists]);
+
   // จำวิธีเล่นที่เลือกไว้ (อ่านหลัง mount เพื่อกัน hydration ไม่ตรงกับฝั่งเซิร์ฟเวอร์)
   useEffect(() => {
     try {
@@ -259,6 +272,15 @@ export default function Page() {
   }
 
   function play(video: VideoItem, fromPlaylistId: string | null, scroll = true, nav: "push" | "replace" = "push") {
+    // ดึงผลวิเคราะห์ส่วนกลางของคลิปนี้ก่อน (รอไม่เกิน 1.5 วินาที) เครื่องมือฟอร์เมชัน/ไฮไลต์จะได้เริ่มจากผลหลัก
+    if (accountId !== null && !isSynced(video.id)) {
+      void syncAnalysisWithin(video.id).then(() => playNow(video, fromPlaylistId, scroll, nav));
+      return;
+    }
+    playNow(video, fromPlaylistId, scroll, nav);
+  }
+
+  function playNow(video: VideoItem, fromPlaylistId: string | null, scroll: boolean, nav: "push" | "replace") {
     recordVisit(video);
     const nextView: AppView = mode === "random-dance" && fromPlaylistId ? "random" : "practice";
     const nextSearchQuery = fromPlaylistId ? null : practiceSearchQuery;
@@ -276,6 +298,23 @@ export default function Page() {
     // เครื่องเล่นอยู่ด้านบน เลื่อนขึ้นไปให้เห็นทันทีหลังเลือกคลิป (ตอนเล่นเพลงถัดไปอัตโนมัติไม่เลื่อน)
     if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
   }
+
+  // เปิดคลิปจากลิงก์ /?v=VIDEO_ID (เช่นปุ่ม "เปิดคลิปเพื่อแก้" ในหน้า admin) แล้วลบ ?v ออกจากที่อยู่
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (accountId === null || deepLinkHandled.current) return;
+    deepLinkHandled.current = true;
+    const id = new URLSearchParams(window.location.search).get("v");
+    if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    fetch(`/api/youtube/metadata?id=${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((info: { title?: string; channel?: string } | null) => {
+        play({ id, title: info?.title || id, channel: info?.channel ?? "", thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, durationSec: 0 }, null);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
 
   // ให้ผู้ใช้เลือกปลายทางทุกครั้ง แทนที่จะเดา playlist ปัจจุบันหรือ playlist แรก
   function addToPlaylist(video: VideoItem) {
@@ -711,6 +750,7 @@ export default function Page() {
                 <button type="button" onClick={() => addToPlaylist(current)}>+ playlist</button>
                 <HeartButton liked={pl.likedIds.has(current.id)} onClick={() => pl.toggleLike(current)} />
                 <ReportButton videoId={current.id} language={displayLanguage} />
+                <AnalysisActions videoId={current.id} language={displayLanguage} />
                 {source && <>
                   <button type="button" onClick={() => step(-1, false)}>⏮ ก่อนหน้า</button>
                   <button type="button" onClick={() => step(1, false)}>ถัดไป ⏭</button>

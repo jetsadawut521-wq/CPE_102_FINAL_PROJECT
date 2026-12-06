@@ -72,6 +72,15 @@ function normalize(parsed: unknown): Playlist[] | null {
   ];
 }
 
+/** สั่งวิเคราะห์เสียง (ไฮไลต์/BPM) ล่วงหน้าแบบเบื้องหลัง เมื่อคลิปถูกเก็บเข้าเพลย์ลิสต์หรือกดถูกใจ */
+function prefetchAnalysis(videoId: string) {
+  void fetch("/api/analysis/prefetch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ videoId }),
+  }).catch(() => {});
+}
+
 export function usePlaylists() {
   const [playlists, setPlaylists] = useState<Playlist[]>(() => [emptyLiked()]);
   const [loaded, setLoaded] = useState(false);
@@ -165,6 +174,7 @@ export function usePlaylists() {
 
   // คลิปเดียวกันไม่ใส่ซ้ำใน playlist เดียวกัน
   const addTrack = useCallback((playlistId: string, video: VideoItem) => {
+    if (remote.current) prefetchAnalysis(video.id);
     setPlaylists((prev) =>
       prev.map((p) =>
         p.id === playlistId && !p.items.some((v) => v.id === video.id) ? { ...p, items: [...p.items, video] } : p,
@@ -192,6 +202,7 @@ export function usePlaylists() {
 
   // กดหัวใจ: ยังไม่มี → เพิ่มเข้า “ถูกใจ”, มีแล้ว → เอาออก
   const toggleLike = useCallback((video: VideoItem) => {
+    if (remote.current) prefetchAnalysis(video.id); // กดถูกใจหรือยกเลิกก็ได้ เซิร์ฟเวอร์ข้ามคลิปที่มีผลแล้วเอง
     setPlaylists((prev) =>
       prev.map((p) => {
         if (p.id !== LIKED_ID) return p;

@@ -194,6 +194,11 @@ export const saveAnalysis = db.transaction(
 
     // formations: บันทึกแรกที่ไม่ว่าง = ผลหลัก ที่เหลือเป็นของส่วนตัว
     if (isEmpty(kind, data)) {
+      // ฟอร์เมชันว่าง + มุมเวทีใหม่ = กำลังตั้งมุมเวที ยังไม่วิเคราะห์ → เก็บเป็นของส่วนตัว (ไม่นับเป็นผลหลักเด็ดขาด)
+      if ((data as { stageCorners?: unknown[] }).stageCorners?.length === 4) {
+        upsertPersonal.run(user.id, videoId, kind, text, t);
+        return "personal";
+      }
       deletePersonal.run(user.id, videoId, kind);
       return "personal-cleared";
     }
