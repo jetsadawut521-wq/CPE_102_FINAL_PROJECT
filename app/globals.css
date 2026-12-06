@@ -1474,3 +1474,6 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 :root[data-theme="dark"] .yp-metronome__detect-msg.is-error {
   color: #fca5a5;
 }
+
+/* Fullscreen: keep the formation timeline from overlapping the metronome (rows size to their real content). */
+.yp-root.is-fullscreen .yp-formation-map { grid-auto-rows: max-content; }

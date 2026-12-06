@@ -17,6 +17,7 @@ import { DEFAULT_LIKED_COLOR, DEFAULT_PLAYLIST_COLOR, DEFAULT_PLAYLIST_ICON, isL
 import type { VideoItem } from "@/lib/youtube";
 import { useAccount } from "@/lib/use-account";
 import ProfileRow from "@/components/profile-row";
+import ReportButton from "@/components/report-button";
 
 const MODE_KEY = "muverse:playmode";
 const PLAYLIST_COLORS = ["#ff7738", "#c9f45b", "#b894ff", "#45d5ee", "#ff5a9d", "#4d8dff", "#ffd84d", "#63dba0"];
@@ -542,6 +543,7 @@ export default function Page() {
                 {languageOpen && <div className="settings-language-options"><button type="button" lang="en" onClick={() => { setDisplayLanguage("English"); setLanguageOpen(false); }}>English {displayLanguage === "English" && <span>✓</span>}</button><button type="button" lang="th" onClick={() => { setDisplayLanguage("ไทย"); setLanguageOpen(false); }}>ไทย {displayLanguage === "ไทย" && <span>✓</span>}</button></div>}
               </div>
               {account.user && <ProfileRow user={account.user} tr={tr} onSaved={account.updateProfile} />}
+              {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); window.location.href = "/admin/reports"; }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Reports (admin)", "รายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
               <button className="settings-login" type="button" onClick={() => { setSettingsOpen(false); setLanguageOpen(false); if (account.user) { account.logout(); } else { window.location.href = "/login"; } }}>{account.user ? tr("Log out", "ออกจากระบบ") : tr("Log in", "เข้าสู่ระบบ")}</button>
             </section>}
           </div>
@@ -708,6 +710,7 @@ export default function Page() {
               <div className="video-footer-actions">
                 <button type="button" onClick={() => addToPlaylist(current)}>+ playlist</button>
                 <HeartButton liked={pl.likedIds.has(current.id)} onClick={() => pl.toggleLike(current)} />
+                <ReportButton videoId={current.id} language={displayLanguage} />
                 {source && <>
                   <button type="button" onClick={() => step(-1, false)}>⏮ ก่อนหน้า</button>
                   <button type="button" onClick={() => step(1, false)}>ถัดไป ⏭</button>

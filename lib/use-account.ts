@@ -7,6 +7,7 @@ export interface Account {
   username: string;
   displayName?: string | null;
   avatar?: string | null;
+  isAdmin?: boolean;
 }
 
 export function useAccount(options: { requireLogin?: boolean } = {}) {

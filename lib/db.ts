@@ -2,7 +2,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { SCHEMA } from "./schema";
+import { migrate, SCHEMA } from "./schema";
 
 const g = globalThis as unknown as { muverseDb?: Database.Database };
 
@@ -13,6 +13,7 @@ function open(): Database.Database {
   conn.pragma("journal_mode = WAL");
   conn.pragma("foreign_keys = ON");
   conn.exec(SCHEMA);
+  migrate(conn);
   return conn;
 }
 

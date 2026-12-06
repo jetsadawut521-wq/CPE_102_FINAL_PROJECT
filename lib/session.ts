@@ -36,6 +36,11 @@ export async function currentUser(): Promise<SessionUser | null> {
   return row ?? null;
 }
 
+/** ผู้ใช้คนนี้เป็น admin ไหม (ดูจากตาราง user_roles) */
+export function isAdmin(userId: number): boolean {
+  return !!db.prepare("SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'admin'").get(userId);
+}
+
 export async function endSession(): Promise<void> {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
