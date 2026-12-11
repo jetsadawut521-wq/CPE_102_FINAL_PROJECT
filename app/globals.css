@@ -1003,6 +1003,14 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
   gap:8px;
   font-size:.875rem;
 }
+.muverse-app .yp-formation-field input {
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:44px;
+  padding-inline:10px;
+}
+.muverse-app .yp-formation-editor .yp-formation-edit-target { color:#555; line-height:1.4; }
 .muverse-app .yp-formation-field select {
   box-sizing:border-box;
   width:100%;

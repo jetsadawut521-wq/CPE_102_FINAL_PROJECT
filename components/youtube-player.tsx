@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { YT_STATE, formatTime, loadYouTubeApi, youtubePlaybackStart, type YTEvent, type YTPlayer } from "@/lib/youtube";
 import type { AutoSegment } from "@/lib/highlight-analysis";
-import { cacheOriginalFormations, readAnalysisPlan, readSavedFormations, readStageCalibration, saveAnalysisPlan, saveStageCalibration,
+import { cacheOriginalFormations, readAnalysisPlan, readSavedFormations, readStageCalibration, saveStageCalibration,
   type FormationSnapshot as SavedFormationSnapshot, type StageCorner as SavedStageCorner } from "@/lib/analysis-storage";
 import { FORMATION_COLORS, fitFormationPlanToVideo, sectionAt, seedFormationPlan, type FormationSection } from "@/lib/formation-plan";
 import MetronomePanel from "@/components/metronome-panel";
@@ -19,7 +19,7 @@ interface Props {
   videoTitle?: string;
   showAnalysisTools?: boolean;
   formationProjects?: { id: string; name: string; plan: FormationSection[] }[];
-  onSaveFormationProject?: (plan: FormationSection[], time: number, volume: number, duration: number, projectId?: string) => string;
+  onSaveFormationProject?: (plan: FormationSection[], time: number, volume: number, duration: number, projectId?: string, name?: string) => string;
   onOpenFormationStudio?: (time: number, volume: number, duration: number, projectId?: string | null, copyFromCurrent?: boolean) => void;
   autoPlay?: boolean;
   onEnded?: () => void;
@@ -37,11 +37,15 @@ interface Props {
 }
 
 const NO_HIGHLIGHTS: AutoSegment[] = [];
+const NEW_PROJECT = "__new-project__";
 const FORMATION_UNDO_LIMIT = 80;
 type FormationEdit = {
   sections: FormationSection[];
+  /** Project being edited. Undefined = a new project copied from a read-only source (Original never changes). */
   projectId?: string;
-  saveToClip: boolean;
+  newName: string;
+  copySections: FormationSection[] | null;
+  copySource: "original" | "clip";
   sectionId: string;
   pointIndex: number | null;
   past: FormationSection[][];
@@ -293,12 +297,25 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const formationPoints = previewPoints ?? [];
   const selectedDancer = formationEdit?.pointIndex != null ? formationPoints[formationEdit.pointIndex] : undefined;
 
+  function nextProjectName() {
+    const base = videoTitle?.trim() || tr("Untitled project", "โปรเจกต์ไม่มีชื่อ");
+    const names = new Set(formationProjects.map((project) => project.name));
+    let name = base;
+    for (let suffix = 2; names.has(name); suffix++) name = `${base} (${suffix})`;
+    return name;
+  }
+
+  function editSectionAt(sections: FormationSection[]) {
+    return sectionAt(sections, time) ?? sections.find((item) => item.start >= time) ?? sections.at(-1);
+  }
+
+  // Original (and an older plan saved with the clip) is read-only: editing it starts a new project copy.
   function beginFormationEdit() {
-    const sections = selectedFormationProject?.plan ?? (savedFormationPlan
-      ? fitFormationPlanToVideo(savedFormationPlan, duration)
-      : seedFormationPlan(formationTimeline, duration, tr("Formation", "ฟอร์เมชัน")));
-    const section = sectionAt(sections, time) ?? sections.find((item) => item.start >= time) ?? sections.at(-1);
-    if (!section) return;
+    const clipPlan = !selectedFormationProject && savedFormationPlan ? fitFormationPlanToVideo(savedFormationPlan, duration) : null;
+    const copySections = clipPlan ?? (formationTimeline.length ? seedFormationPlan(formationTimeline, duration, tr("Formation", "ฟอร์เมชัน")) : null);
+    const sections = selectedFormationProject?.plan ?? copySections;
+    const section = sections && editSectionAt(sections);
+    if (!sections || !section) return;
     playerRef.current?.pauseVideo();
     if (sectionAt(sections, time)?.id !== section.id) seekFormation(section.start);
     projectChoicesRef.current?.hidePopover();
@@ -306,7 +323,21 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     setFormationEdit({
       sections, sectionId: section.id, pointIndex: null, past: [],
       projectId: selectedFormationProject?.id,
-      saveToClip: Boolean(savedFormationPlan && !selectedFormationProject),
+      newName: nextProjectName(),
+      copySections,
+      copySource: clipPlan ? "clip" : "original",
+    });
+  }
+
+  /** Choose which project to edit. Locked once there are unsaved changes, so edits never move between projects. */
+  function switchFormationEditTarget(value: string) {
+    setFormationEdit((edit) => {
+      if (!edit || edit.past.length) return edit;
+      const project = formationProjects.find((item) => item.id === value);
+      const sections = project ? project.plan : edit.copySections;
+      const section = sections && editSectionAt(sections);
+      if (!sections || !section) return edit;
+      return { ...edit, sections, sectionId: section.id, pointIndex: null, projectId: project?.id };
     });
   }
 
@@ -389,14 +420,10 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
       ...section, points: section.points.map((point) => ({ ...point, name: point.name?.trim() || undefined })),
     }));
     try {
-      if (formationEdit.saveToClip) {
-        saveAnalysisPlan(videoId, plan);
-        setFormationPlan(plan);
-      } else {
-        if (!onSaveFormationProject) throw new Error("Project storage unavailable");
-        const id = onSaveFormationProject(plan, time, volume, duration, formationEdit.projectId);
-        setFormationProjectId(id);
-      }
+      if (!onSaveFormationProject) throw new Error("Project storage unavailable");
+      const name = formationEdit.projectId ? undefined : formationEdit.newName.trim() || nextProjectName();
+      const id = onSaveFormationProject(plan, time, volume, duration, formationEdit.projectId, name);
+      setFormationProjectId(id);
       setShowFormationPlan(true);
       setFormationEdit(null);
       setFormationSaveError(false);
@@ -1450,9 +1477,9 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                   }}>{tr("Mark 4 floor corners", "มาร์กมุมพื้น 4 จุด")}</button>
                 </details>}
               {hasFormation && <button type="button" className="yp-formation-edit-icon" onClick={beginFormationEdit}
-                aria-label={tr("Edit formation", "แก้ไขฟอร์เมชัน")} title={tr("Edit formation", "แก้ไขฟอร์เมชัน")}
-                disabled={editingFormation || calibrationArmed ||
-                  (!onSaveFormationProject && (!savedFormationPlan || Boolean(selectedFormationProject))) ||
+                aria-label={selectedFormationProject ? tr(`Edit project “${selectedFormationProject.name}”`, `แก้ไขโปรเจกต์ “${selectedFormationProject.name}”`) : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข")}
+                title={selectedFormationProject ? tr("Edit formation", "แก้ไขฟอร์เมชัน") : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข")}
+                disabled={editingFormation || calibrationArmed || !onSaveFormationProject ||
                   !(savedFormationPlan?.length ?? formationTimeline.length)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
               </button>}
@@ -1537,6 +1564,27 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                 </label>
               )}
               {formationEdit ? <>
+                <label className="yp-formation-field">{tr("Editing project", "กำลังแก้ไขโปรเจกต์")}
+                  <select value={formationEdit.projectId ?? NEW_PROJECT} disabled={formationEdit.past.length > 0}
+                    onChange={(event) => switchFormationEditTarget(event.target.value)}>
+                    {formationProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                    <option value={NEW_PROJECT} disabled={!formationEdit.copySections?.length}>
+                      {formationEdit.copySource === "clip"
+                        ? tr("New project · copy of the clip formation", "โปรเจกต์ใหม่ · คัดลอกจากฟอร์เมชันของคลิป")
+                        : tr("New project · copy of Original", "โปรเจกต์ใหม่ · คัดลอกจาก Original")}
+                    </option>
+                  </select>
+                </label>
+                {!formationEdit.projectId && <label className="yp-formation-field">{tr("Project name", "ชื่อโปรเจกต์")}
+                  <input value={formationEdit.newName} maxLength={180}
+                    onChange={(event) => { const newName = event.target.value; setFormationEdit((edit) => edit && { ...edit, newName }); }} />
+                </label>}
+                <small className="yp-formation-edit-target" role="status">
+                  {formationEdit.projectId
+                    ? tr(`Saving to “${formationProjects.find((project) => project.id === formationEdit.projectId)?.name ?? ""}”.`, `บันทึกลงโปรเจกต์ “${formationProjects.find((project) => project.id === formationEdit.projectId)?.name ?? ""}”`)
+                    : tr("Original stays unchanged. Saving adds this copy to My Projects.", "Original จะไม่ถูกแก้ไข การบันทึกจะเพิ่มสำเนานี้ลงใน My Projects")}
+                  {formationEdit.past.length > 0 && <> {tr("Save or cancel before switching projects.", "บันทึกหรือยกเลิกก่อนจึงจะเปลี่ยนโปรเจกต์ได้")}</>}
+                </small>
                 <small>{tr("Drag a dot to move it in this section. Select a dot to name that dancer.", "ลากจุดเพื่อย้ายตำแหน่งในช่วงนี้ หรือเลือกจุดเพื่อใส่ชื่อนักเต้น")}</small>
                 {selectedDancer && <label>{tr("Dancer name", "ชื่อนักเต้น")}
                   <input data-formation-dancer-name value={selectedDancer.name ?? ""} maxLength={40}
@@ -1548,7 +1596,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                   onClick={undoFormationEdit}>{tr("Undo", "ย้อนการแก้ไข")}</button>
                 <div className="yp-formation-edit-actions">
                   <button type="button" onClick={() => setFormationEdit(null)}>{tr("Cancel", "ยกเลิก")}</button>
-                  <button type="button" className="yp-formation-save-button" onClick={saveFormationEdit}>{tr("Save changes", "บันทึกการแก้ไข")}</button>
+                  <button type="button" className="yp-formation-save-button" onClick={saveFormationEdit}>{formationEdit.projectId
+                    ? tr("Save changes", "บันทึกการแก้ไข") : tr("Save to My Projects", "บันทึกเข้าโปรเจกต์ของฉัน")}</button>
                 </div>
               </> : <>
                 <div className="yp-formation-source" role="group" aria-label={tr("Formation source", "แผนฟอร์เมชันที่แสดง")}>

@@ -909,12 +909,12 @@ export default function Page() {
             }, time, volume, "clip", projectId, copyFromCurrent)}
             showAnalysisTools={!isTutorial || current.id === SIS_MIRROR_PRACTICE_ID || clipProjects.length > 0}
             formationProjects={clipProjects}
-            onSaveFormationProject={account.loaded ? (plan, time, volume, duration, projectId) => {
+            onSaveFormationProject={account.loaded ? (plan, time, volume, duration, projectId, name) => {
               const projects = readProjects(accountId);
               const existing = projects.find((project) => project.id === projectId && project.video.id === current.id);
               if (projectId && !existing) throw new Error("Project was deleted");
               const project = existing ?? {
-                id: crypto.randomUUID(), name: defaultProjectName(current, projects),
+                id: crypto.randomUUID(), name: name?.trim() || defaultProjectName(current, projects),
                 video: { ...current, durationSec: duration || current.durationSec },
                 owner: accountId, time, volume,
               };
