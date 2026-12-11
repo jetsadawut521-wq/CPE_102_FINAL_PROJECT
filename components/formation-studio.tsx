@@ -54,7 +54,7 @@ interface Props {
   saved: FormationSection[] | null;
   pendingDraft?: FormationSection[];
   onDraftChange: (draft: FormationSection[]) => void;
-  onSave: (plan: FormationSection[], destination: "clip" | "project", projectName?: string) => void;
+  onSave: (plan: FormationSection[], projectName?: string) => void;
   onClose: (destination: "origin" | "practice") => void;
   onDeleteProject?: () => void;
 }
@@ -791,13 +791,13 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
     seekTimeline(start, next.id);
   }
 
-  function save(destination: "clip" | "project") {
+  function save() {
     if (issue || exitPending.current) return;
     const plan = sorted.map((item, index) => ({
       ...item, name: item.name.trim() || `${tr("Formation", "ฟอร์เมชัน")} ${index + 1}`,
     }));
     try {
-      onSave(plan, destination, draftProjectName);
+      onSave(plan, draftProjectName);
     } catch {
       setStorageError(true);
       return;
@@ -941,9 +941,6 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
               <button type="button" disabled={!draft.length || scrubbing} onClick={() => { closeMoreActions(true); startFromScratch(); }}>
                 {tr("Start from scratch", "เริ่มจากแผนว่าง")}
               </button>
-              <button type="button" disabled={Boolean(issue)} onClick={() => { closeMoreActions(true); save("clip"); }}>
-                {tr("Save to clip only", "บันทึกเฉพาะคลิป")}
-              </button>
               {onDeleteProject && <button className="formation-studio__delete-link" type="button" onClick={() => {
                 closeMoreActions(true);
                 previewControls.current?.pause();
@@ -952,7 +949,7 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
               }}>{tr("Delete project", "ลบโปรเจกต์")}</button>}
             </div>
           </details>
-          <button type="button" className="formation-studio__primary" disabled={Boolean(issue)} onClick={() => save("project")}>{projectSaveLabel}</button>
+          <button type="button" className="formation-studio__primary" disabled={Boolean(issue)} onClick={save}>{projectSaveLabel}</button>
         </div>
       </header>
       <div className="formation-studio__content">
@@ -1417,8 +1414,7 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
         <div className="formation-studio__actions formation-studio__exit-actions">
           <button type="button" autoFocus onClick={() => setConfirmExit(null)}>{tr("Keep editing", "แก้ไขต่อ")}</button>
           <button type="button" onClick={() => leave(confirmExit)}>{tr("Leave without saving", "ออกโดยไม่บันทึก")}</button>
-          <button type="button" onClick={() => save("clip")} disabled={Boolean(issue)}>{tr("Save to clip only", "บันทึกเฉพาะคลิป")}</button>
-          <button type="button" className="formation-studio__primary" onClick={() => save("project")} disabled={Boolean(issue)}>{projectSaveLabel}</button>
+          <button type="button" className="formation-studio__primary" onClick={save} disabled={Boolean(issue)}>{projectSaveLabel}</button>
         </div>
       </dialog>}
       {confirmImportOriginal && <dialog ref={importOriginalDialogRef} className="formation-studio__exit-dialog"

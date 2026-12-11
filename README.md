@@ -31,7 +31,7 @@ Users can register and sign in (`/login`). Admins are set from a terminal on the
 Formation data has three separate layers:
 
 - **Original** — the first successful automatic analysis of a clip, shared by everyone (`shared_analysis`). Users' edits never overwrite it.
-- **Saved to clip** (*Save to clip only*) — a user's own plan for a clip. Signed-in users' plans are stored in `user_analysis`; guests' plans stay in the browser.
+- **Saved to clip** — a user's own plan for a clip, made with *Edit formation* on the Practice page. Formation Studio no longer saves to the clip; it saves only to My Projects. Signed-in users' plans are stored in `user_analysis`; guests' plans stay in the browser.
 - **My Projects** (*Save to My Projects*) — Formation Studio projects. A clip can have several projects. Signed-in users' projects are stored with the account (`user_data`, key `projects`) and merged with the browser copy on load. The first time a user signs in, projects that were saved only in that browser are uploaded to the account. The browser copy is kept, not deleted. Guests' projects stay in the browser.
 
 ## Technology and upstream projects

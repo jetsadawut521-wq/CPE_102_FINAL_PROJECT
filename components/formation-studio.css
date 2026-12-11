@@ -279,6 +279,9 @@ html:has(.formation-studio[open]) { overflow: hidden; }
   gap: 10px;
   margin-top: 24px;
 }
+
+/* An odd last button (e.g. Save under Keep editing / Leave) spans the row instead of sitting half-width. */
+.formation-studio__exit-dialog .formation-studio__exit-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .formation-studio .formation-studio__exit-dialog button {
   min-width: 0;
   min-height: 48px;

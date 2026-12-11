@@ -18,7 +18,7 @@ import YouTubeSearch from "@/components/youtube-search";
 import { useWatchHistory } from "@/lib/use-watch-history";
 import { useAutoHighlights } from "@/lib/auto-highlights";
 import { classifyVideo } from "@/lib/search-category";
-import { isSynced, readAnalysisPlan, readSavedFormations, readSavedHighlights, saveAnalysisPlan, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
+import { isSynced, readAnalysisPlan, readSavedFormations, readSavedHighlights, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
 import { DEFAULT_LIKED_COLOR, DEFAULT_PLAYLIST_COLOR, DEFAULT_PLAYLIST_ICON, isLikedId, usePlaylists, type PlayMode, type Playlist } from "@/lib/playlist";
 import { useAccount } from "@/lib/use-account";
 import ProfileRow from "@/components/profile-row";
@@ -714,20 +714,16 @@ export default function Page() {
             window.history.back();
           }
         }}
-        onSave={(plan, destination, projectName) => {
-          if (destination === "project") {
-            const id = projectId ?? newProjectId ?? video.id;
-            const projects = readProjects(accountId);
-            const latest = projects.find((item) => item.id === id);
-            if (projectId && !latest) throw new Error("Project was deleted");
-            const name = projectName ?? latest?.name ?? (newProjectId ? defaultProjectName(video, projects) : video.title);
-            storeProject({ id, name, video, time, volume, owner: accountId, updated: Date.now(), plan });
-            if (newProjectId && window.history.state?.mv?.project?.newProjectId === newProjectId) {
-              const state = window.history.state;
-              window.history.replaceState({ ...state, mv: { ...state.mv, project: { ...editingProject, projectId: id, newProjectId: undefined } } }, "");
-            }
-          } else {
-            saveAnalysisPlan(video.id, plan);
+        onSave={(plan, projectName) => {
+          const id = projectId ?? newProjectId ?? video.id;
+          const projects = readProjects(accountId);
+          const latest = projects.find((item) => item.id === id);
+          if (projectId && !latest) throw new Error("Project was deleted");
+          const name = projectName ?? latest?.name ?? (newProjectId ? defaultProjectName(video, projects) : video.title);
+          storeProject({ id, name, video, time, volume, owner: accountId, updated: Date.now(), plan });
+          if (newProjectId && window.history.state?.mv?.project?.newProjectId === newProjectId) {
+            const state = window.history.state;
+            window.history.replaceState({ ...state, mv: { ...state.mv, project: { ...editingProject, projectId: id, newProjectId: undefined } } }, "");
           }
         }}
       />
