@@ -22,15 +22,23 @@ Choose **Random Dance** in a playlist, then press its play-all button. Muverse i
 
 The Random Dance page has a **Highlights & formations** switch. **Original** (the default) uses each clip's Original highlights and formation. **My Projects** uses the project picked for that clip (★ Random in Practice › My Projects; one project per clip). It uses that project's formation and highlights. If no project is picked, or the project has no highlights of its own, the clip uses the Original. The switch is remembered per account in the browser.
 
-Signed-in users' analysis results and edits are stored with their account in SQLite, so they follow the account across browsers. Guests keep results only in the current browser. If a video has not yet been analyzed and saved, it is not eligible for Random Dance.
+Signed-in users' edits and projects are stored with their account in SQLite, so they follow the account across browsers. Guests can watch, practice and play Random Dance with the Original, but cannot create or edit projects. If a video has not yet been analyzed and saved, it is not eligible for Random Dance.
 
 The Random Dance landing page also includes three built-in starter sets: Trending, T-pop, and K-pop Mix. Each has six clips. Their saved highlight and formation data is bundled in `data/recommended-playlists.json`, so new installations can use them immediately without adding them to a user's personal Playlists. Browser edits override the bundled analysis for that browser.
 
 ### Accounts, Formation Studio and My Projects
 
-**Metronome.** BPM comes from the clip's first analysis and is shared. Each user's own BPM change and beat-1 position are stored per account (`user_metronome`) and apply in both Original and My Projects. Until a user sets beat 1, the analyzed first beat is used. Guests keep these in the browser.
+**Metronome.** BPM comes from the clip's first analysis and is shared. Each user's own BPM change and beat-1 position are stored per account (`user_metronome`) and apply in both Original and My Projects. Until a user sets beat 1, the analyzed first beat is used. *Auto-detect BPM* asks before replacing a user's own values. Guests can adjust the metronome, but their changes are not saved.
 
-Users can register and sign in (`/login`). Admins are set from a terminal on the server with `node scripts/set-admin.mjs <username>` (`--list`, `--remove`); there is no web button for this. Admins review reports at `/admin/reports`.
+Users can register and sign in (`/login`). Admins are set from a terminal on the server with `node scripts/set-admin.mjs <username>` (`--list`, `--remove`); there is no web button for this. Admins use `/admin/reports` to review proposals for the Original, open reports, and the Original history.
+
+**Navigation.** The bottom-nav **My Projects** opens the project list. **Open in Studio** on a clip opens the Formation Studio editor.
+
+**Guests** (not signed in) can watch and practice. Editing, saving, Studio, projects and formation analysis ask them to log in. The automatic highlights and the shared BPM can still be created by anyone's first visit. The first formation analysis needs a signed-in user, because the 4 corners marked decide the Original for everyone.
+
+**Fixing an Original.** Users propose one of their saved projects as the clip's Original (*Propose as Original* in My Projects › Project actions or in Studio's `⋯` menu). The proposal stores a snapshot of the formation, the project's own highlights and its floor corners (`original_proposals`). Each user can have one pending proposal per clip; proposing again replaces it. Admins approve or reject it on the admin page, with a preview against the current Original. They can also use their own project as the Original directly (*Use as Original (admin)*). Every replaced Original is kept in `original_history` and can be reverted. Approving closes related reports. Project sections become Original snapshots at each section's start time.
+
+**Re-analysis.** When a clip already has an Original, *Re-analyze into a project (4 corners)* in the formation `⋯` menu runs a new analysis into a project the user picks. The default is a new project; picking an existing project replaces its formation after a warning. The corners are stored with the project, and the Original never changes.
 
 Formation data has three separate layers:
 
