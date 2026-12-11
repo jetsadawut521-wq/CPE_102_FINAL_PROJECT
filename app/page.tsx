@@ -11,7 +11,7 @@ import HomeFeatureCarousel from "@/components/home-feature-carousel";
 import recommendedSeed from "@/data/recommended-playlists.json";
 import YouTubePlayer from "@/components/youtube-player";
 import FormationStudio from "@/components/formation-studio";
-import FormationProjects, { deleteProject, readProjects, storeProject, type FormationProject } from "@/components/formation-projects";
+import FormationProjects, { deleteProject, readProjects, storeProject, syncProjects, useProjectsRevision, type FormationProject } from "@/components/formation-projects";
 import type { FormationSection } from "@/lib/formation-plan";
 import VideoInfo from "@/components/video-info";
 import YouTubeSearch from "@/components/youtube-search";
@@ -205,6 +205,7 @@ export default function Page() {
   const [mode, setMode] = useState<PlayMode>("sequential");
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [, refreshProjects] = useState(0);
+  useProjectsRevision();
   const [focusSerial, setFocusSerial] = useState(0);
   const isTutorial = !!current && (current.category === "tutorial" || classifyVideo(current.title) === "tutorial");
   const isClipView = (activeView === "practice" && !practiceSearchMode) ||
@@ -242,6 +243,14 @@ export default function Page() {
   const currentId = current?.id;
   useEffect(() => {
     if (account.loaded) setAnalysisUser(accountId);
+  }, [account.loaded, accountId]);
+  // My Projects: รวมสำเนาในเบราว์เซอร์กับบัญชี (ครั้งแรกจะย้ายโปรเจกต์เก่าขึ้นบัญชี) และดึงใหม่เมื่อกลับมาที่แท็บ
+  useEffect(() => {
+    if (!account.loaded || accountId === null) return;
+    void syncProjects(accountId);
+    const onVisible = () => { if (document.visibilityState === "visible") void syncProjects(accountId); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [account.loaded, accountId]);
   useEffect(() => {
     if (!account.loaded || (activeView !== "random" && activeView !== "playlists")) return;

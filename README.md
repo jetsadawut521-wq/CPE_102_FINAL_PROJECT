@@ -14,15 +14,25 @@ Completed highlight results are saved in browser `localStorage` by YouTube video
 
 The optional Python worker downloads a temporary copy of the video, samples frames, detects people and pose keypoints with Ultralytics YOLO26s-pose, estimates each dancer's floor position, and uses four user-calibrated stage corners to map camera perspective to a top-down stage. It tracks positions across samples and returns a timeline of formations. The UI overlays a top-down map beside the YouTube player.
 
-After analysis, choose any detected formation from the editor, drag each dot to correct its position, and enter a dancer name. The colored dot and label represent that dancer in the saved snapshot. Click **บันทึกฟอร์เมชันที่แก้แล้ว** to save the corrected timeline. Formation timelines and stage calibration are stored locally in the browser by video ID. Re-run analysis if you change the stage calibration. Pose detection can still miss dancers when people are occluded, outside the frame, reflected in a mirror, or too small/blurred; the editor is provided to correct those cases.
+After analysis, choose any detected formation from the editor, drag each dot to correct its position, and enter a dancer name. The colored dot and label represent that dancer in the saved snapshot. Save the corrected plan to the clip or to a project (see below). The first successful automatic analysis of a clip becomes its shared **Original** formation in SQLite and is never overwritten by a user's edits. Re-run analysis if you change the stage calibration. Pose detection can still miss dancers when people are occluded, outside the frame, reflected in a mirror, or too small/blurred; the editor is provided to correct those cases.
 
 ### Random Dance
 
 Choose **Random Dance** in a playlist, then press its play-all button. Muverse includes only videos with both a completed, non-empty highlight result and a saved, non-empty formation timeline. It shuffles eligible videos without repeating until the current round is exhausted, then starts another round. Each video plays from up to four seconds before its earliest saved highlight until four seconds after that highlight ends. The formation timeline saved for that exact video is loaded alongside it. Clips missing either saved analysis are skipped; the playlist shows how many are eligible.
 
-Analysis results and edited formations are stored in the browser that performed the work. They do not sync across browsers or computers. If a video has not yet been analyzed and saved, it is not eligible for Random Dance.
+Signed-in users' analysis results and edits are stored with their account in SQLite, so they follow the account across browsers. Guests keep results only in the current browser. If a video has not yet been analyzed and saved, it is not eligible for Random Dance.
 
 The Random Dance landing page also includes three built-in starter sets: Trending, T-pop, and K-pop Mix. Each has six clips. Their saved highlight and formation data is bundled in `data/recommended-playlists.json`, so new installations can use them immediately without adding them to a user's personal Playlists. Browser edits override the bundled analysis for that browser.
+
+### Accounts, Formation Studio and My Projects
+
+Users can register and sign in (`/login`). Admins are set from a terminal on the server with `node scripts/set-admin.mjs <username>` (`--list`, `--remove`); there is no web button for this. Admins review reports at `/admin/reports`.
+
+Formation data has three separate layers:
+
+- **Original** — the first successful automatic analysis of a clip, shared by everyone (`shared_analysis`). Users' edits never overwrite it.
+- **Saved to clip** (*Save to clip only*) — a user's own plan for a clip. Signed-in users' plans are stored in `user_analysis`; guests' plans stay in the browser.
+- **My Projects** (*Save to My Projects*) — Formation Studio projects. A clip can have several projects. Signed-in users' projects are stored with the account (`user_data`, key `projects`) and merged with the browser copy on load. The first time a user signs in, projects that were saved only in that browser are uploaded to the account. The browser copy is kept, not deleted. Guests' projects stay in the browser.
 
 ## Technology and upstream projects
 
@@ -57,7 +67,10 @@ Open <http://localhost:3100>. Keep this terminal open. The Python worker is a se
 - `app/page.tsx` — app state, playlist playback, and Random Dance sequencing.
 - `components/youtube-player.tsx` — YouTube IFrame player, formation viewer/editor, and calibration controls.
 - `lib/highlight-analysis.ts`, `lib/highlight-sources.ts`, `app/api/youtube/highlights/route.ts` — highlight analysis and source alignment.
-- `lib/analysis-storage.ts`, `lib/auto-highlights.ts` — browser persistence for completed analyses, with bundled defaults for the built-in starter playlists.
+- `lib/analysis-storage.ts`, `lib/auto-highlights.ts` — browser cache of analyses, synced with the server, with bundled defaults for the built-in starter playlists.
+- `lib/db.ts`, `lib/schema.ts`, `lib/analysis-store.ts` — SQLite database (`data/muverse.db`, not in Git), schema/migrations, and the Original/personal analysis rules.
+- `components/formation-studio.tsx`, `components/formation-projects.tsx`, `lib/formation-plan.ts`, `lib/project-data.ts` — Formation Studio, My Projects with account sync, section plans, and server-side project validation.
+- `app/api/auth/*`, `app/api/me/*`, `lib/session.ts`, `scripts/set-admin.mjs` — accounts, per-user data, and admin roles.
 - `data/recommended-playlists.json` — the three six-clip starter playlists and their saved highlight/formation data.
 - `services/audio-analysis/server.py` — local loopback worker API.
 - `services/audio-analysis/analyze_formations.py` — YOLO pose inference, floor projection, dancer tracking, and formation extraction.
@@ -66,4 +79,4 @@ Open <http://localhost:3100>. Keep this terminal open. The Python worker is a se
 
 ## Data and privacy
 
-Playlist data, likes, watch history, analyzed highlights, formation timelines, names, and stage calibration are stored in browser `localStorage`. The worker binds to `127.0.0.1`; video files used for analysis are temporary and removed after processing. YouTube and LRCLIB requests follow their respective service policies. Never add API keys or tokens to Git.
+For signed-in users, playlists, likes, watch history, personal highlight/formation edits, stage calibration, and My Projects are stored in the local SQLite database `data/muverse.db`. The browser keeps a copy of analyses and projects in `localStorage` for fast reads. Without signing in, analyses, clip plans and projects stay in that browser's `localStorage`, while playlists and history are not saved. Shared Original analyses are stored in SQLite for every user. `data/*.db` is ignored by Git. Back it up before moving or deleting it. The worker binds to `127.0.0.1`; video files used for analysis are temporary and removed after processing. YouTube and LRCLIB requests follow their respective service policies. Never add API keys or tokens to Git.

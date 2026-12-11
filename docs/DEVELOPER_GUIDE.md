@@ -39,18 +39,18 @@ Clone the GitHub repository in PowerShell. For an existing checkout, `cd` into i
 
 ```powershell
 cd $env:USERPROFILE\Downloads
-git clone https://github.com/NatNuay/my-app-personal.git
-cd my-app-personal
+git clone https://github.com/NatNuay/muverse-xpo-integration.git
+cd muverse-xpo-integration
 ```
 
-Open that exact folder in VS Code (**File → Open Folder**). To continue a feature branch, fetch and switch to it:
+Open that exact folder in VS Code (**File → Open Folder**). To continue a feature branch, fetch and switch to it. In the current checkout the GitHub remote is named `integration`; a fresh clone names it `origin`, so use `origin/...` there:
 
 ```powershell
-git fetch origin
-git switch --track origin/codex/yolo26s-pose
+git fetch integration
+git switch --track integration/codex/xpo-practice-tools
 ```
 
-If Git says the local branch already exists, use `git switch codex/yolo26s-pose`. Check the active branch and pending edits before pulling:
+If Git says the local branch already exists, use `git switch codex/xpo-practice-tools`. Check the active branch and pending edits before pulling:
 
 ```powershell
 git status --short
@@ -95,7 +95,7 @@ The `sudo` password is the Linux password created during first Ubuntu launch. Th
 Move to the Windows checkout through WSL's `/mnt/c` mount. The example below is the default path used in this project:
 
 ```bash
-cd /mnt/c/Users/NatNuay/Downloads/my-app-personal
+cd /mnt/c/Users/NatNuay/Downloads/muverse-xpo-integration
 ```
 
 Create an isolated Python environment and install the fast audio-analysis dependencies plus the YOLO26 pose runtime:
@@ -133,7 +133,7 @@ The endpoint should return `status: ok`. `AUDIO_ANALYSIS_URL` in `.env.local` mu
 Each time Ubuntu is restarted, start the worker again:
 
 ```bash
-cd /mnt/c/Users/NatNuay/Downloads/my-app-personal/services/audio-analysis
+cd /mnt/c/Users/NatNuay/Downloads/muverse-xpo-integration/services/audio-analysis
 source .venv/bin/activate
 cd ../..
 python services/audio-analysis/server.py
@@ -146,7 +146,7 @@ The Python environment and installed packages persist, so normally there is no n
 In VS Code, select **Terminal → New Terminal** and make sure the shell is PowerShell and the current directory is the repository root:
 
 ```powershell
-cd $env:USERPROFILE\Downloads\my-app-personal
+cd $env:USERPROFILE\Downloads\muverse-xpo-integration
 npm install
 npm run dev
 ```
@@ -157,11 +157,12 @@ If port 3100 is already in use, a Next.js server is still running. Reuse its bro
 
 ## 6. Analyze and correct formations
 
-1. Open a dance video in Muverse and pause on a clear frame that shows the whole stage floor.
-2. Press **ตั้งค่าพื้นเวที (4 จุด)**. Click the stage-floor corners in this order: far-left, far-right, near-right, near-left. Click the floor boundary, not the wall, dancer, or video controls. If the video is mirrored, calibrate what you see; the app converts coordinates back to the source frame.
-3. Press **วิเคราะห์แถวทั้งคลิป**. The video continues playing while the worker downloads and analyzes the clip. The worker may need several minutes for a long or high-resolution clip; the UI's Random Dance eligibility requires the analysis to finish and save.
-4. When the timeline is ready, use **ฟอร์เมชันที่แก้ไข** to select any detected formation. Pause/reference the video at the matching time, drag the dots on the map, and enter dancer names. Names and corrected coordinates belong to that point in that formation snapshot.
-5. Press **บันทึกฟอร์เมชันที่แก้แล้ว**. The updated timeline and calibration are saved in this browser, keyed to that YouTube video ID. Repeat for any formations that need correction. Random Dance uses the exact saved video timeline.
+1. Open a dance video in **Practice** and pause on a clear frame that shows the whole stage floor.
+2. In the Formation panel, press **Mark 4 points** (to adjust later, use the panel's `⋯` menu). Click the stage-floor corners in this order: far-left, far-right, near-right, near-left. Click the floor boundary, not the wall, dancer, or video controls. If the video is mirrored, calibrate what you see; the app converts coordinates back to the source frame.
+3. Start the formation analysis for the clip. The video continues playing while the worker downloads and analyzes the clip. The worker may need several minutes for a long or high-resolution clip; the UI's Random Dance eligibility requires the analysis to finish and save.
+4. The first successful automatic result becomes the clip's shared **Original** formation (SQLite `shared_analysis`). It is never overwritten by user edits.
+5. Use **Edit formation** to correct a plan for the clip, or open **Formation Studio** to plan by sections. Drag dots, rename dancers, and split/insert sections at the playhead.
+6. **Save to clip only** stores the plan for this clip (signed in: `user_analysis`; guest: this browser). **Save to My Projects** stores it as a project (signed in: account `user_data` key `projects`; guest: this browser). A clip can have several projects. Random Dance uses the saved clip timeline.
 
 The map is a top-down floor projection. It estimates the dancer's ground contact from visible ankle keypoints (with fallback pose cues), projects that location through the four calibrated stage corners, and groups sampled poses into formation snapshots. YOLO26s-pose detects people and pose keypoints; it does not identify real people. The names are user-entered labels. Occlusion, mirrors, people leaving the image, floor boundaries hidden by bodies, and camera motion can still cause missed/incorrect points. Correct them in the editor before using the video in Random Dance.
 
@@ -169,7 +170,7 @@ The map is a top-down floor projection. It estimates the dancer's ground contact
 
 Each playlist has a **Random Dance** play mode. Choose the mode, then use the playlist's play-all button. Muverse filters the playlist to videos whose browser has both (a) a completed non-empty highlight result and (b) a saved non-empty formation timeline. It skips every other video. It chooses the first highlight by earliest start time, seeks to `max(0, highlight start - 4 seconds)`, and moves on four seconds after the highlight ends. It shuffles eligible clips without repeats; after each has played, it begins another randomized round. Previous/next follows the played order where available.
 
-No eligible tracks means there is no Random Dance playback yet. Open each desired video, let its highlight result finish, analyze and edit its formation timeline, and save the formation. Results are browser-local; the same user on another browser/computer must analyze/save there too. Clearing site data or browser storage removes those saved results.
+No eligible tracks means there is no Random Dance playback yet. Open each desired video, let its highlight result finish, analyze and edit its formation timeline, and save the formation. Shared Original results and signed-in users' edits are stored in SQLite and follow the account. A guest's results are stored only in that browser, so clearing site data removes them.
 
 ## 8. Architecture and where to continue development
 
@@ -178,9 +179,14 @@ No eligible tracks means there is no Random Dance playback yet. Open each desire
 - `app/page.tsx`: application state, playlist selection, play modes, history, and shuffle scheduling.
 - `components/playlist-panel.tsx`: playlist controls, including Random Dance selection and play-all.
 - `components/youtube-player.tsx` and `.css`: YouTube IFrame API player, highlight controls, stage calibration, formation timeline, drag editor, and dancer labels.
-- `lib/playlist.ts`: playlist model stored in browser localStorage.
-- `lib/auto-highlights.ts`: retrieves highlight proposals and retains completed local results.
-- `lib/analysis-storage.ts`: versioned local browser stores for highlights, formation timelines, and calibration points.
+- `lib/playlist.ts`, `lib/use-watch-history.ts`: playlists and history, stored with the account (`/api/me/data/*`).
+- `lib/auto-highlights.ts`: retrieves highlight proposals and retains completed results.
+- `lib/analysis-storage.ts`: browser cache of highlights, formations, calibration and clip plans, synced with `/api/analysis`.
+- `lib/db.ts`, `lib/schema.ts`: SQLite (`data/muverse.db`, ignored by Git). Schema changes for existing databases go in `migrate()`.
+- `lib/analysis-store.ts`: server rules — Original (first automatic formation, locked), personal edits, admin promotion/reset.
+- `components/formation-studio.tsx`, `lib/formation-plan.ts`: Formation Studio editor and section plans.
+- `components/formation-projects.tsx`, `lib/project-data.ts`: My Projects. Browser copy plus merge-sync with the account. Deletions are kept as markers so another device does not bring a deleted project back.
+- `app/api/auth/*`, `lib/session.ts`, `scripts/set-admin.mjs`: accounts and admin roles (`node scripts/set-admin.mjs <username>`).
 - `app/api/youtube/highlights/route.ts`: YouTube metadata/comments plus LRCLIB lyric alignment.
 - `app/api/youtube/formations/route.ts`: web-to-worker bridge for formation analysis.
 
@@ -192,7 +198,7 @@ No eligible tracks means there is no Random Dance playback yet. Open each desire
 - `services/audio-analysis/requirements-fast.txt`: fast audio packages.
 - `services/audio-analysis/requirements-formation-yolo.txt`: YOLO runtime and shared NumPy pin.
 
-Formation route requests include the video ID and four normalized stage corners. Worker analysis output is cached server-side for a limited time by video ID and calibration. The corrected user timeline is saved separately in browser localStorage and takes precedence when the video is opened. The highlight browser store is keyed by video ID and only stores segments, not lyric text.
+Formation route requests include the video ID and four normalized stage corners. Worker analysis output is cached server-side for a limited time by video ID and calibration. A user's corrected timeline is saved separately from the Original (SQLite for signed-in users, browser storage for guests) and takes precedence for that user when the video is opened. The highlight browser store is keyed by video ID and only stores segments, not lyric text.
 
 ### Upstream projects and licensing
 
@@ -237,4 +243,4 @@ git commit -m "Describe the change"
 git push -u origin codex/short-feature-name
 ```
 
-If working on another file set, replace the `git add` list with those exact paths. Keep `.env.local`, `.venv`, downloaded models, and local media out of Git. Follow project CI and review results before merging.
+If working on another file set, replace the `git add` list with those exact paths. `.gitattributes` normalizes text files to LF in the repository; Windows checkouts may still use CRLF in the working tree. Back up `data/muverse.db` before schema work — it holds accounts and saved user data. Keep `.env.local`, `.venv`, downloaded models, and local media out of Git. Follow project CI and review results before merging.

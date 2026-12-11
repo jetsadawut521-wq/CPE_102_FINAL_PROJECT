@@ -12,14 +12,22 @@ export interface FormationProject {
   updated: number;
 }
 
-interface ConfirmedFormationProject extends FormationProject {
+export interface ConfirmedFormationProject extends FormationProject {
   id: string;
   name: string;
   plan: FormationSection[];
 }
 
+// เก็บในเบราว์เซอร์เสมอ (อ่านได้ทันทีตอน render) ผู้เยี่ยมชมใช้แค่ส่วนนี้
+// ถ้าล็อกอิน จะซิงก์กับบัญชีที่ /api/me/data/projects (SQLite) ด้วย syncProjects()
+// ข้อมูลในเบราว์เซอร์ไม่ถูกลบ ใช้เป็นสำเนาและเป็นแหล่งย้ายข้อมูลเก่าขึ้นบัญชีครั้งแรก
 const projectKey = (owner: number | null) => `muverse:formation-projects:v2:${owner ?? "guest"}`;
+const deletedKey = (owner: number) => `muverse:formation-projects-deleted:v1:${owner}`;
+const PROJECTS_API = "/api/me/data/projects";
+export const PROJECTS_UPDATED_EVENT = "muverse:projects-updated";
 const PROJECTS_PER_PREVIEW = 6;
+const SYNC_DELAY_MS = 600;
+const DELETED_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 
 export function readProjects(owner: number | null): ConfirmedFormationProject[] {
   try {
@@ -35,11 +43,112 @@ export function readProjects(owner: number | null): ConfirmedFormationProject[] 
 export function storeProject(project: ConfirmedFormationProject) {
   const projects = readProjects(project.owner).filter((item) => item.id !== project.id);
   localStorage.setItem(projectKey(project.owner), JSON.stringify([project, ...projects]));
+  scheduleProjectSync(project.owner);
 }
 
 export function deleteProject(owner: number | null, id: string) {
   const remaining = readProjects(owner).filter((project) => project.id !== id);
   localStorage.setItem(projectKey(owner), JSON.stringify(remaining));
+  if (owner !== null) {
+    writeDeleted(owner, { ...readDeleted(owner), [id]: Date.now() });
+    scheduleProjectSync(owner);
+  }
+}
+
+// ---------- ซิงก์กับบัญชี ----------
+
+type DeletedProject = { id: string; deleted: true; updated: number };
+type ProjectEntry = ConfirmedFormationProject | DeletedProject;
+
+function readDeleted(owner: number): Record<string, number> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(deletedKey(owner)) ?? "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, number> : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDeleted(owner: number, deleted: Record<string, number>) {
+  try { localStorage.setItem(deletedKey(owner), JSON.stringify(deleted)); } catch { /* storage unavailable */ }
+}
+
+const syncTimers = new Map<number, number>();
+let syncChain: Promise<void> = Promise.resolve();
+
+function scheduleProjectSync(owner: number | null) {
+  if (owner === null || typeof window === "undefined") return;
+  window.clearTimeout(syncTimers.get(owner));
+  syncTimers.set(owner, window.setTimeout(() => {
+    syncTimers.delete(owner);
+    void syncProjects(owner);
+  }, SYNC_DELAY_MS));
+}
+
+const byId = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/**
+ * รวมโปรเจกต์ในเบราว์เซอร์กับของบัญชี: แต่ละ id ใช้ฉบับที่ updated ใหม่กว่า (เท่ากันใช้ฉบับเซิร์ฟเวอร์ ป้ายลบชนะ)
+ * แล้วเขียนผลกลับทั้งสองฝั่ง ไม่เขียนทับของบัญชีโดยไม่อ่านก่อน จึงไม่ทำโปรเจกต์ที่สร้างจากเครื่องอื่นหาย
+ */
+export function syncProjects(owner: number | null): Promise<void> {
+  if (owner === null) return Promise.resolve();
+  syncChain = syncChain.then(() => runProjectSync(owner)).catch(() => { /* ออฟไลน์: ใช้ข้อมูลในเบราว์เซอร์ต่อไป */ });
+  return syncChain;
+}
+
+async function runProjectSync(owner: number) {
+  const response = await fetch(PROJECTS_API, { cache: "no-store" });
+  if (!response.ok) return;
+  const { value } = await response.json() as { value: unknown };
+  const remote = (Array.isArray(value) ? value : []).filter((entry): entry is ProjectEntry =>
+    typeof entry?.id === "string" && typeof entry?.updated === "number");
+  const merged = new Map<string, ProjectEntry>();
+  const consider = (entry: ProjectEntry, preferOnTie: boolean) => {
+    const previous = merged.get(entry.id);
+    if (!previous || entry.updated > previous.updated || (entry.updated === previous.updated && preferOnTie)) merged.set(entry.id, entry);
+  };
+  for (const entry of remote) consider(entry, false);
+  for (const project of readProjects(owner)) consider(project, false);
+  const cutoff = Date.now() - DELETED_TTL_MS;
+  for (const [id, updated] of Object.entries(readDeleted(owner))) {
+    if (typeof updated === "number") consider({ id, deleted: true, updated }, true);
+  }
+  for (const entry of remote) if ("deleted" in entry) consider(entry, true);
+
+  const entries = [...merged.values()].filter((entry) => !("deleted" in entry) || entry.updated >= cutoff);
+  const projects = entries.filter((entry): entry is ConfirmedFormationProject => !("deleted" in entry))
+    .map((project) => ({ ...project, owner }))
+    .sort((a, b) => b.updated - a.updated);
+  const deleted = Object.fromEntries(entries.filter((entry) => "deleted" in entry).map((entry) => [entry.id, entry.updated]));
+
+  const localBefore = localStorage.getItem(projectKey(owner));
+  const localAfter = JSON.stringify(projects);
+  if (localBefore !== localAfter) {
+    localStorage.setItem(projectKey(owner), localAfter);
+    window.dispatchEvent(new Event(PROJECTS_UPDATED_EVENT));
+  }
+  writeDeleted(owner, deleted);
+
+  const payload = [...entries].sort(byId);
+  if (JSON.stringify([...remote].sort(byId)) === JSON.stringify(payload)) return;
+  const saved = await fetch(PROJECTS_API, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: payload }),
+  });
+  if (!saved.ok) throw new Error("Could not save projects to the account");
+}
+
+/** อ่านโปรเจกต์ใหม่เมื่อซิงก์แล้วมีการเปลี่ยนแปลง */
+export function useProjectsRevision() {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setRevision((value) => value + 1);
+    window.addEventListener(PROJECTS_UPDATED_EVENT, refresh);
+    return () => window.removeEventListener(PROJECTS_UPDATED_EVENT, refresh);
+  }, []);
+  return revision;
 }
 
 export default function FormationProjects({ language, owner, onNewProject, onOpen, accountMenu }: {
@@ -58,6 +167,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
   const [name, setName] = useState("");
   const [storageError, setStorageError] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  useProjectsRevision();
   const listed = readProjects(owner).sort((a, b) => b.updated - a.updated);
   const selected = listed.find((project) => project.id === actionId);
   const results = listed.filter(({ video, name }) =>

@@ -15,7 +15,7 @@ The existing React components and state remain responsible for behavior: YouTube
 ## Known integration boundaries
 
 - The Figma file includes more screens and product flows than the current application implements. This branch styles the current Muverse flows; screens requiring new product behavior are not represented as nonfunctional buttons.
-- The current app stores playlists, analysis results, calibration, names, and watch history in browser `localStorage`. This test build does not add accounts or cross-device synchronization.
+- This note describes the original UI integration. The app now has accounts and a local SQLite database (`data/muverse.db`). See the [README](../README.md#accounts-formation-studio-and-my-projects) and [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) for the current storage model.
 - Search and video playback still depend on the existing YouTube API configuration and YouTube embed availability. The local formation worker is still required for new formation analysis; previously saved browser results can be viewed without re-running that analysis.
 - The visual integration is a working approximation of the selected Figma page and design system, not a pixel-perfect export of every Figma frame. Figma components/assets are not copied into the app.
 

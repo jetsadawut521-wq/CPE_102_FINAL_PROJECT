@@ -45,7 +45,10 @@ test('playlist prefetch publishes a shared highlight without opening the video',
     import { SCHEMA } from ${JSON.stringify(schema)};
     export const db = new Database(':memory:'); db.exec(SCHEMA);`);
   const audioHighlights = new URL('../lib/audio-highlights.ts', import.meta.url).href;
-  const store = compile('../lib/analysis-store.ts', { './db': db, './audio-highlights': audioHighlights });
+  const recommended = mockModule(`export default ${fs.readFileSync(new URL('../data/recommended-playlists.json', import.meta.url), 'utf8')};`);
+  const store = compile('../lib/analysis-store.ts', {
+    './db': db, './audio-highlights': audioHighlights, '@/data/recommended-playlists.json': recommended,
+  });
   const worker = compile('../lib/audio-worker.ts', { '@/lib/analysis-store': store, '@/lib/audio-highlights': audioHighlights });
   const queue = compile('../lib/analysis-prefetch.ts', {
     '@/lib/analysis-store': store, '@/lib/audio-worker': worker, '@/lib/highlight-metadata': metadata,
