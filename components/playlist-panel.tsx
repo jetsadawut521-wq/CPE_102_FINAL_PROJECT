@@ -345,8 +345,13 @@ export default function PlaylistPanel({
               className="pl-lib-row"
               style={{ "--playlist-card-color": isLikedId(p.id) ? p.color ?? DEFAULT_LIKED_COLOR : p.color ?? DEFAULT_PLAYLIST_COLOR } as CSSProperties}
               onClick={() => {
+                const entryBefore = window.history.state;
                 onSelect(p.id);
-                window.history.pushState({ ...window.history.state, playlistDetailOpen: true }, "");
+                // onSelect may already push an entry for the selected playlist; mark that same entry as the
+                // open detail instead of pushing a second one, so one Back returns to the playlist list.
+                const detailEntry = { ...window.history.state, playlistDetailOpen: true };
+                if (window.history.state !== entryBefore) window.history.replaceState(detailEntry, "");
+                else window.history.pushState(detailEntry, "");
                 setOpen(true);
                 onDetailOpenChange?.(true);
               }}

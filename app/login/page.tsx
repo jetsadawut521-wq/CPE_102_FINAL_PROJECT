@@ -3,6 +3,7 @@
 // ต่อกับ API ของเรา: POST /api/auth/login และ /api/auth/register
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { checkLoginReturn, finishLogin } from "@/lib/use-account";
 
 type Mode = "login" | "register";
 
@@ -17,6 +18,10 @@ export default function LoginPage() {
   const [language, setLanguage] = useState<"en" | "th">("en");
   const tr = (english: string, thai: string) => language === "th" ? thai : english;
   const retryMessage = tr("Something went wrong. Please try again.", "ไม่สำเร็จ กรุณาลองอีกครั้ง");
+
+  useEffect(() => {
+    checkLoginReturn();
+  }, []);
 
   useEffect(() => {
     setLanguage(window.localStorage.getItem("muverse:language") === "ไทย" ? "th" : "en");
@@ -46,8 +51,8 @@ export default function LoginPage() {
         setBusy(false);
         return;
       }
-      // โหลดหน้าใหม่ทั้งหน้า เพื่อให้ playlist ถูกดึงจากบัญชีที่เพิ่งเข้าสู่ระบบ
-      window.location.href = "/";
+      // กลับไปหน้าที่มาจาก (หรือหน้าแรกถ้าไม่ได้มาจากในเว็บ) แล้วโหลดใหม่ทั้งหน้า ให้ข้อมูลมาจากบัญชีที่เพิ่งเข้าสู่ระบบ
+      finishLogin();
     } catch {
       setError(retryMessage);
       setBusy(false);

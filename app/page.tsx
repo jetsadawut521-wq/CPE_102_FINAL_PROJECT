@@ -20,7 +20,7 @@ import { useAutoHighlights } from "@/lib/auto-highlights";
 import { classifyVideo } from "@/lib/search-category";
 import { isSynced, readAnalysisPlan, readSavedFormations, readSavedHighlights, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
 import { DEFAULT_LIKED_COLOR, DEFAULT_PLAYLIST_COLOR, DEFAULT_PLAYLIST_ICON, isLikedId, usePlaylists, type PlayMode, type Playlist } from "@/lib/playlist";
-import { useAccount } from "@/lib/use-account";
+import { goToLogin, useAccount, watchAuthChange } from "@/lib/use-account";
 import ProfileRow from "@/components/profile-row";
 import type { VideoItem } from "@/lib/youtube";
 import ReportButton from "@/components/report-button";
@@ -244,6 +244,7 @@ export default function Page() {
   useEffect(() => {
     if (account.loaded) setAnalysisUser(accountId);
   }, [account.loaded, accountId]);
+  useEffect(() => watchAuthChange(), []);
   // My Projects: รวมสำเนาในเบราว์เซอร์กับบัญชี (ครั้งแรกจะย้ายโปรเจกต์เก่าขึ้นบัญชี) และดึงใหม่เมื่อกลับมาที่แท็บ
   useEffect(() => {
     if (!account.loaded || accountId === null) return;
@@ -744,7 +745,7 @@ export default function Page() {
         </div>
         {account.user && <ProfileRow user={account.user} tr={tr} onSaved={account.updateProfile} />}
         {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); window.location.href = "/admin/reports"; }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Reports (admin)", "รายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
-        <button className="settings-login" type="button" onClick={() => { setSettingsOpen(false); setLanguageOpen(false); if (account.user) account.logout(); else window.location.href = "/login"; }}>{account.user ? tr("Log out", "ออกจากระบบ") : tr("Log in", "เข้าสู่ระบบ")}</button>
+        <button className="settings-login" type="button" onClick={() => { setSettingsOpen(false); setLanguageOpen(false); if (account.user) account.logout(); else goToLogin(); }}>{account.user ? tr("Log out", "ออกจากระบบ") : tr("Log in", "เข้าสู่ระบบ")}</button>
       </section>}
     </div>
   );

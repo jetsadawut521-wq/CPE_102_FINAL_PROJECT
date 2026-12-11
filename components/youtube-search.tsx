@@ -216,7 +216,7 @@ export default function YouTubeSearch({ language = "English", inputRef, inline =
         const typeLabel = type ? CLIP_LABELS[type][th ? 1 : 0] : null;
         return <li className="practice-result-card" key={v.id}>
         <div className="practice-result-thumb">
-          <button className="practice-result-play" type="button" onClick={() => { onSelect(v, visibleResults); if (!inlineResultsOnPage) closeResults(); }} aria-label={`${th ? "เล่น" : "Play"} ${v.title}`}>
+          <button className="practice-result-play" type="button" onClick={() => { onSelect(v, visibleResults); if (!inlineResultsOnPage) setResultsOpen(false); }} aria-label={`${th ? "เล่น" : "Play"} ${v.title}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={v.thumbnail} alt="" loading="lazy" />
             <i aria-hidden="true">▶</i>
