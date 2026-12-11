@@ -1893,6 +1893,7 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 .propose-original label { display:grid; gap:6px; font-size:.9rem; }
 .propose-original textarea { box-sizing:border-box; width:100%; padding:10px; border:1px solid var(--line); border-radius:12px; font:inherit; resize:vertical; }
 .propose-original__actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.propose-original__actions > :only-child { grid-column:1 / -1; }
 .muverse-app .propose-original__actions button, .propose-original__actions button { min-height:48px; border-radius:999px!important; font-weight:700; }
 .muverse-app .propose-original__actions .propose-original__primary, .propose-original__actions .propose-original__primary { background:var(--lime)!important; border-color:var(--lime)!important; color:#111; }
 

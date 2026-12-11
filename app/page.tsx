@@ -123,6 +123,53 @@ interface NavEntry {
   playlistDetailOpen?: boolean;
 }
 
+// Next.js keeps its own keys in history.state and can rewrite the current entry with only those keys
+// (seen on a slow first load), which dropped the app's screen and sent Back to Home. Each entry's screen is
+// also remembered by the browser's entry key (Navigation API) and merged back when that happens.
+const NAV_MEMORY_PREFIX = "muverse:nav:";
+function historyEntryKey() {
+  return (window as unknown as { navigation?: { currentEntry?: { key?: string } | null } }).navigation?.currentEntry?.key;
+}
+function rememberNav(state: unknown) {
+  const entry = state as Partial<NavEntry> | null;
+  const key = historyEntryKey();
+  if (!key || !entry?.mv) return;
+  try {
+    window.sessionStorage.setItem(NAV_MEMORY_PREFIX + key, JSON.stringify({ mv: entry.mv, playlistDetailOpen: entry.playlistDetailOpen === true }));
+  } catch { /* storage unavailable */ }
+}
+function recallNav(): Partial<NavEntry> | null {
+  const key = historyEntryKey();
+  if (!key) return null;
+  try {
+    const saved = window.sessionStorage.getItem(NAV_MEMORY_PREFIX + key);
+    return saved ? JSON.parse(saved) as Partial<NavEntry> : null;
+  } catch {
+    return null;
+  }
+}
+function installHistoryGuard() {
+  const w = window as unknown as { __muverseHistoryGuard?: boolean };
+  if (w.__muverseHistoryGuard) return;
+  w.__muverseHistoryGuard = true;
+  const push = window.history.pushState;
+  const replace = window.history.replaceState;
+  window.history.pushState = function (data: unknown, unused: string, url?: string | URL | null) {
+    const result = push.call(this, data, unused, url);
+    rememberNav(data);
+    return result;
+  };
+  window.history.replaceState = function (data: unknown, unused: string, url?: string | URL | null) {
+    const missing = data !== null && typeof data === "object" && !("mv" in (data as object));
+    const remembered = missing ? recallNav() : null;
+    const next = remembered ? { ...(data as object), ...remembered } : data;
+    const result = replace.call(this, next, unused, url);
+    rememberNav(next);
+    return result;
+  };
+  rememberNav(window.history.state);
+}
+
 function navigationState() {
   const state = { ...window.history.state };
   delete state.muverseFormationReturn;
@@ -347,22 +394,26 @@ export default function Page() {
 
   // Restore the view and its selected clip/playlist when browser Back/Forward is used.
   useEffect(() => {
+    installHistoryGuard();
     const onPop = (e: PopStateEvent) => {
       ++playRequest.current;
-      const mv = (e.state as Partial<NavEntry> | null)?.mv;
+      const recalled = (e.state as Partial<NavEntry> | null)?.mv ? null : recallNav();
+      if (recalled?.mv) window.history.replaceState({ ...(e.state ?? {}), ...recalled }, "");
+      const mv = (e.state as Partial<NavEntry> | null)?.mv ?? recalled?.mv;
       const video = mv?.video ?? null;
       setStudioProject(mv?.project);
       setCurrent(video);
       setSourceId(video ? mv?.sourceId ?? null : null);
       setActiveView(mv?.view ?? (video ? "practice" : "home"));
       setSelectedId(mv?.selectedId ?? null);
-      setPlaylistDetailOpen((e.state as NavEntry | null)?.playlistDetailOpen === true);
+      setPlaylistDetailOpen(((e.state as NavEntry | null)?.playlistDetailOpen ?? recalled?.playlistDetailOpen) === true);
       setPracticeSearchMode(mv?.practiceSearchMode ?? false);
       setPracticeSearchQuery(mv?.practiceSearchQuery ?? null);
       setRandomPickerMode(mv?.randomPickerMode ?? false);
     };
     const historyState = window.history.state as (Record<string, unknown> & Partial<NavEntry>) | null;
-    const initial = historyState?.mv;
+    const initial = historyState?.mv ?? recallNav()?.mv;
+    if (initial && !historyState?.mv) window.history.replaceState({ ...historyState }, ""); // guard merges the remembered screen back
     setStudioProject(initial?.project);
     if (!initial) {
       window.history.replaceState({ ...historyState, playlistDetailOpen: false, mv: { video: null, sourceId: null, view: "home", selectedId: null, practiceSearchMode: false, practiceSearchQuery: null, randomPickerMode: false } } satisfies NavEntry, "");
