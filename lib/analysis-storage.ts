@@ -23,6 +23,9 @@ export interface FormationSnapshot {
 export type AnalysisKind = "highlights" | "formations";
 
 const HIGHLIGHT_KEY = "muverse:analyzed-highlights:v1";
+// ไฮไลต์ส่วนตัวแบบเก่า (ก่อนย้ายไปอยู่ในโปรเจกต์) เก็บแยกไว้รอย้ายเข้า My Projects ไม่ใช้แสดงผลแล้ว
+const LEGACY_HIGHLIGHT_KEY = "muverse:legacy-personal-highlights:v1";
+const migratedHighlightKey = (videoId: string) => scoped(`muverse:legacy-highlights-migrated:${videoId}`);
 const FORMATION_KEY = "muverse:original-formations:v1";
 const CALIBRATION_KEY = "muverse:stage-calibration:v1";
 const LEGACY_OWNER_KEY = "muverse:analysis-legacy-owner";
@@ -64,7 +67,11 @@ export function setAnalysisUser(id: number | null) {
   window.dispatchEvent(new Event("muverse:analysis-updated"));
 }
 
-function canReadLegacy() {
+/** id บัญชีที่ล็อกอินอยู่ (null = ผู้เยี่ยมชม) */
+export const analysisUserId = () => userId;
+
+/** ข้อมูลแบบเก่าที่ไม่ได้แยกบัญชีในเบราว์เซอร์นี้ เป็นของบัญชีปัจจุบันหรือไม่ (บัญชีแรกที่ล็อกอินในเบราว์เซอร์นี้) */
+export function canReadLegacy() {
   return userId === null || window.localStorage.getItem(LEGACY_OWNER_KEY) === String(userId);
 }
 
@@ -104,16 +111,54 @@ function writeMap<T>(key: string, map: Record<string, T>) {
 
 // ---------- อ่าน (เหมือนเดิม) ----------
 
+/** ไฮไลต์ Original ของคลิป (ผลกลาง) — ไม่รวมไฮไลต์ที่ผู้ใช้แก้เอง ซึ่งตอนนี้อยู่ในโปรเจกต์ */
 export function readSavedHighlights(videoId: string): AutoSegment[] | null {
-  const saved = readMap<{ segments?: AutoSegment[] }>(HIGHLIGHT_KEY);
-  const value = Object.prototype.hasOwnProperty.call(saved, videoId) ? saved[videoId] : bundledAnalysis.highlights[videoId];
+  const saved = readMap<{ segments?: AutoSegment[]; manuallyEdited?: boolean }>(HIGHLIGHT_KEY);
+  const local = Object.prototype.hasOwnProperty.call(saved, videoId) && !saved[videoId]?.manuallyEdited ? saved[videoId] : undefined;
+  const value = local ?? bundledAnalysis.highlights[videoId];
   return value && Array.isArray(value.segments) ? value.segments : null;
 }
 
-export function hasEditedHighlights(videoId: string): boolean {
+/** ไฮไลต์ Original ที่คัดไว้แล้วในชุดเริ่มต้น (ไม่ต้องวิเคราะห์อัตโนมัติซ้ำ) */
+export function hasCuratedHighlights(videoId: string): boolean {
   const saved = readMap<{ manuallyEdited?: boolean }>(HIGHLIGHT_KEY);
-  const value = Object.prototype.hasOwnProperty.call(saved, videoId) ? saved[videoId] : bundledAnalysis.highlights[videoId];
-  return value?.manuallyEdited === true;
+  const local = Object.prototype.hasOwnProperty.call(saved, videoId) && !saved[videoId]?.manuallyEdited;
+  return !local && bundledAnalysis.highlights[videoId]?.manuallyEdited === true;
+}
+
+/**
+ * ไฮไลต์ส่วนตัวแบบเก่าที่ยังไม่ได้ย้ายเข้าโปรเจกต์ (ทั้งที่ค้างในเบราว์เซอร์และที่ดึงจากบัญชี)
+ * ย้ายสำเนาในเบราว์เซอร์ออกจากที่เก็บไฮไลต์ Original ไว้ที่นี่ ไม่ลบข้อมูลในบัญชี
+ */
+export function readLegacyPersonalHighlights(): Record<string, AutoSegment[]> {
+  const highlights = readMap<{ segments?: AutoSegment[]; savedAt?: number; manuallyEdited?: boolean }>(HIGHLIGHT_KEY);
+  const legacy = readMap<{ segments: AutoSegment[] }>(LEGACY_HIGHLIGHT_KEY);
+  let moved = false;
+  for (const [id, value] of Object.entries(highlights)) {
+    if (!value?.manuallyEdited) continue;
+    if (Array.isArray(value.segments) && value.segments.length && !isLegacyHighlightMigrated(id)) legacy[id] = { segments: value.segments };
+    delete highlights[id];
+    moved = true;
+  }
+  if (moved) {
+    writeMap(LEGACY_HIGHLIGHT_KEY, legacy);
+    writeMap(HIGHLIGHT_KEY, highlights);
+  }
+  return Object.fromEntries(Object.entries(legacy).filter(([id, value]) => Array.isArray(value?.segments) && !isLegacyHighlightMigrated(id))
+    .map(([id, value]) => [id, value.segments]));
+}
+
+function isLegacyHighlightMigrated(videoId: string) {
+  try { return window.localStorage.getItem(migratedHighlightKey(videoId)) === "1"; } catch { return false; }
+}
+
+export function markLegacyHighlightsMigrated(videoId: string) {
+  try { window.localStorage.setItem(migratedHighlightKey(videoId), "1"); } catch { /* storage unavailable */ }
+  const legacy = readMap<unknown>(LEGACY_HIGHLIGHT_KEY);
+  if (Object.prototype.hasOwnProperty.call(legacy, videoId)) {
+    delete legacy[videoId];
+    writeMap(LEGACY_HIGHLIGHT_KEY, legacy);
+  }
 }
 
 function validFormations(value: { formations?: unknown } | null | undefined): FormationSnapshot[] | null {
@@ -145,7 +190,7 @@ export function readStageCalibration(videoId: string): StageCorner[] | null {
  * ถ้าผู้ใช้เคยแก้ไฮไลต์คลิปนี้เอง จะไม่ส่งผลอัตโนมัติขึ้นไป (กันของส่วนตัวหลุดไปเป็นผลหลัก)
  */
 export function saveAnalyzedHighlights(videoId: string, segments: AutoSegment[]) {
-  if (hasEditedHighlights(videoId) || hasFinalHighlights(videoId)) return;
+  if (hasCuratedHighlights(videoId) || hasFinalHighlights(videoId)) return;
   const map = readMap<{ segments: AutoSegment[]; savedAt: number }>(HIGHLIGHT_KEY);
   if (JSON.stringify(map[videoId]?.segments) !== JSON.stringify(segments)) {
     map[videoId] = { segments, savedAt: Date.now() };
@@ -154,11 +199,14 @@ export function saveAnalyzedHighlights(videoId: string, segments: AutoSegment[])
 
 }
 
-export function saveEditedHighlights(videoId: string, segments: AutoSegment[]) {
-  const map = readMap<{ segments: AutoSegment[]; savedAt: number; manuallyEdited?: boolean }>(HIGHLIGHT_KEY);
-  map[videoId] = { segments, savedAt: Date.now(), manuallyEdited: true };
+/** (admin) แก้ไฮไลต์ Original ของคลิปโดยตรง ผู้ใช้ทั่วไปแก้ไฮไลต์ในโปรเจกต์ของตัวเองแทน */
+export function saveOriginalHighlights(videoId: string, segments: AutoSegment[]) {
+  if (!adminFlag) throw new Error("Only admins can edit the Original highlights");
+  const map = readMap<{ segments: AutoSegment[]; savedAt: number }>(HIGHLIGHT_KEY);
+  map[videoId] = { segments, savedAt: Date.now() };
   writeMap(HIGHLIGHT_KEY, map);
-  pushToServer(videoId, "highlights", "manual", { segments });
+  finalHighlightIds.add(videoId);
+  pushToServer(videoId, "highlights", "shared", { segments });
 }
 
 export function cacheOriginalFormations(videoId: string, formations: FormationSnapshot[]) {
@@ -243,6 +291,7 @@ export async function syncAnalysis(videoIds: string[], options: { force?: boolea
     if (owner !== userId) return; // สลับบัญชีระหว่างรอ
     adminFlag = data.isAdmin === true;
     const highlights = readMap<{ segments: unknown[]; savedAt: number; manuallyEdited?: boolean }>(HIGHLIGHT_KEY);
+    const legacyHighlights = readMap<{ segments: unknown[] }>(LEGACY_HIGHLIGHT_KEY);
     const formations = readMap<{ formations: unknown[]; savedAt: number }>(FORMATION_KEY);
     const calibrations = readMap<StageCorner[]>(CALIBRATION_KEY);
     for (const id of chunk) {
@@ -251,12 +300,18 @@ export async function syncAnalysis(videoIds: string[], options: { force?: boolea
       else mainMetronomes.delete(id);
       const r = data.results?.[id];
       if (!r) continue;
-      const h = (r.highlights.mine ?? r.highlights.shared) as { segments?: unknown[] } | null;
-      if (h && Array.isArray(h.segments) && !pending.has(`${id}:highlights`) && (r.highlights.mine || !highlights[id]?.manuallyEdited)) {
-        highlights[id] = { segments: h.segments, savedAt: Date.now(), ...(r.highlights.mine ? { manuallyEdited: true } : {}) };
-        if (r.highlights.final || r.highlights.mine) finalHighlightIds.add(id);
+      // ไฮไลต์: ใช้ผล Original เสมอ ไฮไลต์ส่วนตัวแบบเก่าเก็บแยกไว้รอย้ายเข้าโปรเจกต์
+      const h = r.highlights.shared as { segments?: unknown[] } | null;
+      const localPersonal = highlights[id]?.manuallyEdited ? highlights[id].segments : null;
+      if (localPersonal?.length && !isLegacyHighlightMigrated(id)) legacyHighlights[id] = { segments: localPersonal };
+      if (localPersonal) delete highlights[id];
+      if (h && Array.isArray(h.segments) && !pending.has(`${id}:highlights`)) {
+        highlights[id] = { segments: h.segments, savedAt: Date.now() };
+        if (r.highlights.final) finalHighlightIds.add(id);
         else finalHighlightIds.delete(id);
       }
+      const mine = r.highlights.mine as { segments?: unknown[] } | null;
+      if (mine && Array.isArray(mine.segments) && mine.segments.length && !isLegacyHighlightMigrated(id)) legacyHighlights[id] = { segments: mine.segments };
       const sharedFormation = r.formations.shared as { formations?: unknown[]; stageCorners?: StageCorner[]; plan?: FormationSection[] } | null;
       const f = (r.formations.mine ?? sharedFormation) as typeof sharedFormation;
       const original = validFormations(sharedFormation);
@@ -277,11 +332,13 @@ export async function syncAnalysis(videoIds: string[], options: { force?: boolea
       } catch { /* storage unavailable */ }
       serverState.set(id, {
         hasShared: { highlights: r.highlights.shared !== null, formations: r.formations.shared !== null },
-        hasMine: { highlights: r.highlights.mine !== null, formations: r.formations.mine !== null },
+        // ไฮไลต์ส่วนตัวแบบเก่าไม่ได้ใช้แล้ว จึงไม่นับเป็น "ของฉัน" ในเมนูรีเซ็ต/ใช้เป็นผลหลัก
+        hasMine: { highlights: false, formations: r.formations.mine !== null },
       });
       synced.set(id, Date.now());
     }
     writeMap(HIGHLIGHT_KEY, highlights);
+    writeMap(LEGACY_HIGHLIGHT_KEY, legacyHighlights);
     writeMap(FORMATION_KEY, formations);
     writeMap(CALIBRATION_KEY, calibrations);
     notifyServer();
@@ -298,7 +355,7 @@ export function syncAnalysisWithin(videoId: string, timeoutMs = 1500): Promise<v
 const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => Promise<void> }>();
 const SEND_DELAY_MS = 800;
 
-function pushToServer(videoId: string, kind: AnalysisKind, mode: "auto" | "auto-final" | "manual", data: unknown | (() => unknown)) {
+function pushToServer(videoId: string, kind: AnalysisKind, mode: "auto" | "auto-final" | "manual" | "shared", data: unknown | (() => unknown)) {
   if (userId === null) return;
   const owner = userId;
   const key = `${videoId}:${kind}`;

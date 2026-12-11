@@ -997,6 +997,16 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
   text-align:start;
 }
 .yp-formation-project-choices > small { padding:8px; }
+.yp-formation-project-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px; }
+.muverse-app .yp-formation-project-row > button { border-radius:9px; padding-inline:10px; text-align:start; }
+.muverse-app .yp-formation-editor .yp-formation-project-choices .yp-formation-project-random { font-size:.8rem; white-space:nowrap; text-align:center; }
+.muverse-app .yp-formation-editor .yp-formation-project-choices .yp-formation-project-random[aria-pressed="true"] { background:#111; color:var(--lime); border-color:#111; }
+.random-source { display:grid; gap:8px; justify-items:start; margin-top:18px; }
+.random-source > span { color:#686861; font-size:12px; font-weight:800; text-transform:uppercase; }
+.random-source__switch { display:inline-flex; gap:4px; padding:4px; border:1px solid var(--line); border-radius:999px; background:#fff; }
+.muverse-app .random-source__switch > button { min-height:40px; padding:0 18px; border:0!important; border-radius:999px!important; background:transparent!important; font-weight:700; }
+.muverse-app .random-source__switch > button[aria-pressed="true"] { background:var(--lime)!important; color:#111; }
+.random-source > small { color:#555; font-size:14px; line-height:1.45; max-width:56ch; }
 .muverse-app .yp-formation-editor .yp-formation-field {
   display:grid;
   grid-template-columns:clamp(5.75rem, 39%, 8.75rem) minmax(0, 1fr);

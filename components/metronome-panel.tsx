@@ -13,9 +13,9 @@ import {
 } from "@/lib/metronome";
 
 import { readMainMetronome } from "@/lib/analysis-storage";
+import { clearPersonalTempo, fetchPersonalTempo, readPersonalTempo, savePersonalTempo, type PersonalTempo } from "@/lib/metronome-storage";
 
 const METRONOME_VOLUME_KEY = "muverse:metronome:volume";
-const metronomeVideoKey = (videoId: string) => `muverse:metronome:${videoId}`;
 
 interface MetronomePanelProps {
   videoId: string;
@@ -51,6 +51,7 @@ export default function MetronomePanel({
   const detectAbortRef = useRef<AbortController | null>(null);
 
   const settingsChanged = useRef(false);
+  const personalTempo = useRef<PersonalTempo | null>(null);
   const tapTimesRef = useRef<number[]>([]);
   const getVideoTimeRef = useRef(getVideoTime);
   getVideoTimeRef.current = getVideoTime;
@@ -80,29 +81,30 @@ export default function MetronomePanel({
     setActiveBeat(null);
     setBpmDraft(null);
     settingsChanged.current = false;
-    try {
-      const raw = window.localStorage.getItem(metronomeVideoKey(videoId));
-      const stored = raw ? JSON.parse(raw) : null;
-      if (stored && Number.isFinite(stored.bpm) && Number.isFinite(stored.offsetSec) &&
-          (stored.custom === true || stored.bpm !== DEFAULT_BPM || stored.offsetSec !== 0)) {
-        settingsChanged.current = true;
-        setBpm(clampBpm(stored.bpm));
-        setOffsetSec(stored.offsetSec);
-      }
-    } catch { /* storage unavailable */ }
 
-    const applyMainTempo = () => {
-      if (settingsChanged.current) return;
-      const tempo = readMainMetronome(videoId);
-      setBpm(tempo?.bpm ?? DEFAULT_BPM);
-      setOffsetSec(tempo?.offsetSec ?? 0);
+    // BPM: ค่าส่วนตัว (ถ้าปรับเอง) ไม่งั้นใช้ค่ากลางจากการวิเคราะห์ครั้งแรก
+    // ตำแหน่งจังหวะ: ของผู้ใช้คนนี้ ถ้ายังไม่เคยตั้งใช้จังหวะแรกจากการวิเคราะห์เป็นค่าเริ่มต้น
+    let alive = true;
+    personalTempo.current = readPersonalTempo(videoId);
+    const applyTempo = () => {
+      const main = readMainMetronome(videoId);
+      const personal = personalTempo.current;
+      settingsChanged.current = personal !== null;
+      setBpm(clampBpm(personal?.bpm ?? main?.bpm ?? DEFAULT_BPM));
+      setOffsetSec(personal?.offsetSec ?? main?.offsetSec ?? 0);
     };
     const onSynced = (event: Event) => {
-      if ((event as CustomEvent<string[]>).detail.includes(videoId)) applyMainTempo();
+      if ((event as CustomEvent<string[]>).detail.includes(videoId)) applyTempo();
     };
-    applyMainTempo();
+    applyTempo();
+    void fetchPersonalTempo(videoId).then((personal) => {
+      if (!alive || personal === undefined) return;
+      personalTempo.current = personal;
+      applyTempo();
+    });
     window.addEventListener("muverse:analysis-synced", onSynced);
     return () => {
+      alive = false;
       detectAbortRef.current?.abort();
       window.removeEventListener("muverse:analysis-synced", onSynced);
     };
@@ -112,10 +114,10 @@ export default function MetronomePanel({
     settingsChanged.current = true;
     setBpm(nextBpm);
     setOffsetSec(nextOffset);
-    try {
-      window.localStorage.setItem(metronomeVideoKey(videoId),
-        JSON.stringify({ bpm: nextBpm, offsetSec: nextOffset, custom: true }));
-    } catch { /* storage unavailable */ }
+    const mainBpm = readMainMetronome(videoId)?.bpm ?? DEFAULT_BPM;
+    const personal: PersonalTempo = { bpm: nextBpm !== mainBpm ? nextBpm : null, offsetSec: nextOffset };
+    personalTempo.current = personal;
+    savePersonalTempo(videoId, personal);
   }
 
   // Persist volume
@@ -238,7 +240,8 @@ export default function MetronomePanel({
           settingsChanged.current = false;
           setBpm(nextBpm);
           setOffsetSec(nextOffset);
-          try { window.localStorage.removeItem(metronomeVideoKey(videoId)); } catch { /* storage unavailable */ }
+          personalTempo.current = null;
+          clearPersonalTempo(videoId);
           schedulerRef.current?.resync();
           setDetectStatus("done");
           setDetectMessage(

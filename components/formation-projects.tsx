@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FORMATION_COLORS, type FormationSection } from "@/lib/formation-plan";
+import type { AutoSegment } from "@/lib/highlight-analysis";
 import type { VideoItem } from "@/lib/youtube";
 
 export interface FormationProject {
@@ -16,6 +17,10 @@ export interface ConfirmedFormationProject extends FormationProject {
   id: string;
   name: string;
   plan: FormationSection[];
+  /** ไฮไลต์ของโปรเจกต์ (ไม่มี = ใช้ไฮไลต์ Original ของคลิป) */
+  highlights?: AutoSegment[];
+  /** โปรเจกต์ที่ผู้ใช้เลือกให้ Random Dance ใช้กับคลิปนี้ (มีได้หนึ่งโปรเจกต์ต่อคลิป) */
+  randomDance?: boolean;
 }
 
 // เก็บในเบราว์เซอร์เสมอ (อ่านได้ทันทีตอน render) ผู้เยี่ยมชมใช้แค่ส่วนนี้
@@ -46,6 +51,26 @@ export function storeProject(project: ConfirmedFormationProject) {
   scheduleProjectSync(project.owner);
 }
 
+/** เลือกโปรเจกต์ที่ Random Dance ใช้กับคลิปนี้ (null = ไม่เลือก ใช้ Original) */
+export function setRandomDanceProject(owner: number | null, videoId: string, projectId: string | null) {
+  const now = Date.now();
+  const projects = readProjects(owner);
+  const next = projects.map((project) => {
+    if (project.video.id !== videoId) return project;
+    const chosen = project.id === projectId;
+    return Boolean(project.randomDance) === chosen ? project : { ...project, randomDance: chosen, updated: now };
+  });
+  localStorage.setItem(projectKey(owner), JSON.stringify(next));
+  scheduleProjectSync(owner);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PROJECTS_UPDATED_EVENT));
+}
+
+/** โปรเจกต์ที่เลือกให้ Random Dance ใช้กับคลิปนี้ (ถ้ามีหลายอันจากการซิงก์ ใช้อันที่แก้ล่าสุด) */
+export function randomDanceProject(owner: number | null, videoId: string) {
+  return readProjects(owner).filter((project) => project.video.id === videoId && project.randomDance)
+    .sort((a, b) => b.updated - a.updated)[0];
+}
+
 export function deleteProject(owner: number | null, id: string) {
   const remaining = readProjects(owner).filter((project) => project.id !== id);
   localStorage.setItem(projectKey(owner), JSON.stringify(remaining));
@@ -74,7 +99,7 @@ function writeDeleted(owner: number, deleted: Record<string, number>) {
 }
 
 const syncTimers = new Map<number, number>();
-let syncChain: Promise<void> = Promise.resolve();
+let syncChain: Promise<boolean> = Promise.resolve(true);
 
 function scheduleProjectSync(owner: number | null) {
   if (owner === null || typeof window === "undefined") return;
@@ -91,15 +116,16 @@ const byId = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : a.id >
  * รวมโปรเจกต์ในเบราว์เซอร์กับของบัญชี: แต่ละ id ใช้ฉบับที่ updated ใหม่กว่า (เท่ากันใช้ฉบับเซิร์ฟเวอร์ ป้ายลบชนะ)
  * แล้วเขียนผลกลับทั้งสองฝั่ง ไม่เขียนทับของบัญชีโดยไม่อ่านก่อน จึงไม่ทำโปรเจกต์ที่สร้างจากเครื่องอื่นหาย
  */
-export function syncProjects(owner: number | null): Promise<void> {
-  if (owner === null) return Promise.resolve();
-  syncChain = syncChain.then(() => runProjectSync(owner)).catch(() => { /* ออฟไลน์: ใช้ข้อมูลในเบราว์เซอร์ต่อไป */ });
+/** คืน true เมื่อข้อมูลในเบราว์เซอร์ตรงกับบัญชีแล้ว (false = ออฟไลน์หรือบันทึกไม่สำเร็จ ใช้ข้อมูลในเบราว์เซอร์ต่อไป) */
+export function syncProjects(owner: number | null): Promise<boolean> {
+  if (owner === null) return Promise.resolve(true);
+  syncChain = syncChain.then(() => runProjectSync(owner)).catch(() => false);
   return syncChain;
 }
 
-async function runProjectSync(owner: number) {
+async function runProjectSync(owner: number): Promise<boolean> {
   const response = await fetch(PROJECTS_API, { cache: "no-store" });
-  if (!response.ok) return;
+  if (!response.ok) return false;
   const { value } = await response.json() as { value: unknown };
   const remote = (Array.isArray(value) ? value : []).filter((entry): entry is ProjectEntry =>
     typeof entry?.id === "string" && typeof entry?.updated === "number");
@@ -131,13 +157,14 @@ async function runProjectSync(owner: number) {
   writeDeleted(owner, deleted);
 
   const payload = [...entries].sort(byId);
-  if (JSON.stringify([...remote].sort(byId)) === JSON.stringify(payload)) return;
+  if (JSON.stringify([...remote].sort(byId)) === JSON.stringify(payload)) return true;
   const saved = await fetch(PROJECTS_API, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ value: payload }),
   });
   if (!saved.ok) throw new Error("Could not save projects to the account");
+  return true;
 }
 
 /** อ่านโปรเจกต์ใหม่เมื่อซิงก์แล้วมีการเปลี่ยนแปลง */
@@ -267,7 +294,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
           }}>{tr("Open Project", "เปิดโปรเจกต์")}</button>
           <button type="button" onClick={() => { setStorageError(false); setMode("rename"); }}>{tr("Rename", "เปลี่ยนชื่อ")}</button>
           <button type="button" onClick={() => applyAction(() => storeProject({
-            ...selected, id: crypto.randomUUID(), name: tr(`${selected.name} (Copy)`, `${selected.name} (สำเนา)`), updated: Date.now(),
+            ...selected, id: crypto.randomUUID(), name: tr(`${selected.name} (Copy)`, `${selected.name} (สำเนา)`), updated: Date.now(), randomDance: false,
           }))}>{tr("Duplicate", "ทำสำเนา")}</button>
           <button className="project-action-danger" type="button" onClick={() => { setStorageError(false); setMode("delete"); }}>{tr("Delete Project", "ลบโปรเจกต์")}</button>
         </>}

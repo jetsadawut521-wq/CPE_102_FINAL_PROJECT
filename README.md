@@ -18,7 +18,9 @@ After analysis, choose any detected formation from the editor, drag each dot to 
 
 ### Random Dance
 
-Choose **Random Dance** in a playlist, then press its play-all button. Muverse includes only videos with both a completed, non-empty highlight result and a saved, non-empty formation timeline. It shuffles eligible videos without repeating until the current round is exhausted, then starts another round. Each video plays from up to four seconds before its earliest saved highlight until four seconds after that highlight ends. The formation timeline saved for that exact video is loaded alongside it. Clips missing either saved analysis are skipped; the playlist shows how many are eligible.
+Choose **Random Dance** in a playlist, then press its play-all button. Muverse includes only videos with both a completed, non-empty highlight result and a saved, non-empty formation timeline. It shuffles eligible videos without repeating until the current round is exhausted, then starts another round. Each video plays from up to four seconds before its earliest saved highlight until four seconds after that highlight ends. Clips missing either saved analysis are skipped; the playlist shows how many are eligible.
+
+The Random Dance page has a **Highlights & formations** switch. **Original** (the default) uses each clip's Original highlights and formation. **My Projects** uses the project picked for that clip (★ Random in Practice › My Projects; one project per clip). It uses that project's formation and highlights. If no project is picked, or the project has no highlights of its own, the clip uses the Original. The switch is remembered per account in the browser.
 
 Signed-in users' analysis results and edits are stored with their account in SQLite, so they follow the account across browsers. Guests keep results only in the current browser. If a video has not yet been analyzed and saved, it is not eligible for Random Dance.
 
@@ -26,13 +28,15 @@ The Random Dance landing page also includes three built-in starter sets: Trendin
 
 ### Accounts, Formation Studio and My Projects
 
+**Metronome.** BPM comes from the clip's first analysis and is shared. Each user's own BPM change and beat-1 position are stored per account (`user_metronome`) and apply in both Original and My Projects. Until a user sets beat 1, the analyzed first beat is used. Guests keep these in the browser.
+
 Users can register and sign in (`/login`). Admins are set from a terminal on the server with `node scripts/set-admin.mjs <username>` (`--list`, `--remove`); there is no web button for this. Admins review reports at `/admin/reports`.
 
 Formation data has three separate layers:
 
 - **Original** — the first successful automatic analysis of a clip, shared by everyone (`shared_analysis`). Users' edits never overwrite it.
 - **Saved to clip** (older data) — a per-clip plan from earlier versions, stored in `user_analysis` for signed-in users or in the browser for guests. New plans can no longer be saved this way. If one exists it can still be shown, but editing it creates a project copy.
-- **My Projects** (*Save to My Projects*) — the only editable plans. Original is read-only: on the Practice page, the edit (pencil) button on Original makes a new project copy. While editing, the panel shows which project is being edited, and you can switch to another project of the clip before making changes. Formation Studio also saves only to projects. A clip can have several projects. Signed-in users' projects are stored with the account (`user_data`, key `projects`) and merged with the browser copy on load. The first time a user signs in, projects that were saved only in that browser are uploaded to the account. The browser copy is kept, not deleted. Guests' projects stay in the browser.
+- **My Projects** (*Save to My Projects*) — the only editable plans and highlights. A project holds a formation plan and, once edited, its own highlights; until then it uses the Original highlights. Highlights work like formations: Original highlights are read-only (only admins can edit them, via *Original (admin)* in the highlight editor). Editing them creates a project copy or edits the selected project. Older per-clip personal highlight edits are moved into that clip's projects that have no highlights, or into a new project. The originals in `user_analysis` are kept. Original is read-only: on the Practice page, the edit (pencil) button on Original makes a new project copy. While editing, the panel shows which project is being edited, and you can switch to another project of the clip before making changes. Formation Studio also saves only to projects. A clip can have several projects. Signed-in users' projects are stored with the account (`user_data`, key `projects`) and merged with the browser copy on load. The first time a user signs in, projects that were saved only in that browser are uploaded to the account. The browser copy is kept, not deleted. Guests' projects stay in the browser.
 
 ## Technology and upstream projects
 

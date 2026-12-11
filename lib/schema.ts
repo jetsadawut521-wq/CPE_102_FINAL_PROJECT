@@ -83,6 +83,16 @@ CREATE TABLE IF NOT EXISTS user_analysis (
   PRIMARY KEY (user_id, video_id, kind)
 );
 
+-- เมโทรนอมส่วนตัวต่อคลิป: bpm = NULL ใช้ BPM กลาง (shared_metronome) ส่วนตำแหน่งจังหวะ (offset_sec) เป็นของคนนั้นเท่านั้น
+CREATE TABLE IF NOT EXISTS user_metronome (
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id   TEXT    NOT NULL,
+  bpm        REAL,
+  offset_sec REAL    NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, video_id)
+);
+
 -- รายงานปัญหาผลหลักจากผู้ใช้ เป็นแค่การแจ้ง admin (ดูที่ /admin/reports) ระบบไม่เปลี่ยนผลหลักเอง
 -- status: open = รอดู, dismissed = ผลถูกแล้ว, reset = ลบผลวิเคราะห์เสียงให้วิเคราะห์ใหม่, fixed = admin ใช้ผลของตัวเองทับผลหลักแล้ว
 CREATE TABLE IF NOT EXISTS analysis_reports (

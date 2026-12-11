@@ -1,9 +1,10 @@
 // lib/auto-highlights.ts
 // ดึงท่อนฮุคที่ระบบวิเคราะห์ให้ของคลิปที่กำลังเล่น (เรียก /api/youtube/highlights)
+// ผลที่ได้คือไฮไลต์ Original ของคลิป ผู้ใช้แก้ไฮไลต์ในโปรเจกต์ของตัวเอง ส่วน admin แก้ Original ได้ผ่าน saveEdits
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { selectHighlightProposal, retainDisplayedHighlights } from "./audio-highlights";
 import type { AutoSegment, HighlightsResponse } from "@/lib/highlight-analysis";
-import { hasEditedHighlights, hasFinalHighlights, readSavedHighlights, saveAnalyzedHighlights, saveEditedHighlights, syncAnalysis } from "@/lib/analysis-storage";
+import { hasCuratedHighlights, hasFinalHighlights, readSavedHighlights, saveAnalyzedHighlights, saveOriginalHighlights, syncAnalysis } from "@/lib/analysis-storage";
 
 type Status = "idle" | "loading" | "ready" | "none" | "error";
 
@@ -55,7 +56,7 @@ export function useAutoHighlights(videoId: string | undefined): {
   useEffect(() => {
     if (!videoId) return;
     const edited = editedCache.get(videoId);
-    if (edited || hasEditedHighlights(videoId)) {
+    if (edited || hasCuratedHighlights(videoId)) {
       const segments = edited ?? readSavedHighlights(videoId) ?? NO_SEGMENTS;
       editedCache.set(videoId, segments);
       const result: Result = { segments };
@@ -77,7 +78,7 @@ export function useAutoHighlights(videoId: string | undefined): {
         if (!data) throw new Error(`เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (HTTP ${r.status}) ตรวจว่ามีไฟล์ app/api/youtube/highlights/route.ts`);
         if (!r.ok && !data.error) throw new Error(`เซิร์ฟเวอร์ตอบกลับ HTTP ${r.status}`);
         if (data.error) throw new Error(data.error);
-        if (editedCache.has(videoId) || hasEditedHighlights(videoId)) return;
+        if (editedCache.has(videoId) || hasCuratedHighlights(videoId)) return;
         const result: Result = { source: data.source, segments: data.segments ?? NO_SEGMENTS, reason: data.reason };
         cache.set(videoId, result);
         saveAnalyzedHighlights(videoId, result.segments);
@@ -94,7 +95,7 @@ export function useAutoHighlights(videoId: string | undefined): {
   // Independent background analysis: playback never waits for the worker.
   useEffect(() => {
     if (!videoId) return;
-    if (editedCache.has(videoId) || hasEditedHighlights(videoId)) {
+    if (editedCache.has(videoId) || hasCuratedHighlights(videoId)) {
       setAudio({ id: videoId, segments: [], pending: false, status: "edited" });
       return;
     }
@@ -136,7 +137,7 @@ export function useAutoHighlights(videoId: string | undefined): {
   ), [videoId, state.id, state.segments, state.source, audio.id, audio.segments, audio.engine, audio.pending]);
 
   useEffect(() => {
-    if (!videoId || hasFinalHighlights(videoId) || hasEditedHighlights(videoId) ||
+    if (!videoId || hasFinalHighlights(videoId) || hasCuratedHighlights(videoId) ||
         state.id !== videoId || state.status === "loading" || audio.id !== videoId || audio.pending) return;
     const ac = new AbortController();
     void fetch(`/api/youtube/highlights?v=${encodeURIComponent(videoId)}`, {
@@ -176,13 +177,14 @@ export function useAutoHighlights(videoId: string | undefined): {
     setShown(old => old.id === videoId && old.segments === accepted ? old : { id: videoId, segments: accepted });
   }, [videoId, proposed, audio.id, audio.pending]);
 
+  /** (admin) บันทึกไฮไลต์ Original ของคลิปนี้ */
   const saveEdits = useCallback((segments: AutoSegment[]) => {
     if (!videoId) return;
     const copy = [...segments].sort((a, b) => a.start - b.start);
+    saveOriginalHighlights(videoId, copy); // throws for non-admins before anything changes
     editedCache.set(videoId, copy);
     cache.set(videoId, { segments: copy });
     displayedCache.set(videoId, copy);
-    saveEditedHighlights(videoId, copy);
     setState({ id: videoId, status: copy.length ? "ready" : "none", segments: copy });
     setShown({ id: videoId, segments: copy });
   }, [videoId]);

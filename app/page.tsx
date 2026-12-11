@@ -11,14 +11,14 @@ import HomeFeatureCarousel from "@/components/home-feature-carousel";
 import recommendedSeed from "@/data/recommended-playlists.json";
 import YouTubePlayer from "@/components/youtube-player";
 import FormationStudio from "@/components/formation-studio";
-import FormationProjects, { deleteProject, readProjects, storeProject, syncProjects, useProjectsRevision, type FormationProject } from "@/components/formation-projects";
-import type { FormationSection } from "@/lib/formation-plan";
+import FormationProjects, { deleteProject, randomDanceProject, readProjects, setRandomDanceProject, storeProject, syncProjects, useProjectsRevision, type FormationProject } from "@/components/formation-projects";
+import { seedFormationPlan, type FormationSection } from "@/lib/formation-plan";
 import VideoInfo from "@/components/video-info";
 import YouTubeSearch from "@/components/youtube-search";
 import { useWatchHistory } from "@/lib/use-watch-history";
 import { useAutoHighlights } from "@/lib/auto-highlights";
 import { classifyVideo } from "@/lib/search-category";
-import { isSynced, readAnalysisPlan, readSavedFormations, readSavedHighlights, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
+import { isSynced, markLegacyHighlightsMigrated, readAnalysisPlan, readLegacyPersonalHighlights, readSavedFormations, readSavedHighlights, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
 import { DEFAULT_LIKED_COLOR, DEFAULT_PLAYLIST_COLOR, DEFAULT_PLAYLIST_ICON, isLikedId, usePlaylists, type PlayMode, type Playlist } from "@/lib/playlist";
 import { goToLogin, useAccount, watchAuthChange } from "@/lib/use-account";
 import ProfileRow from "@/components/profile-row";
@@ -113,6 +113,9 @@ type StudioEntry = FormationProject & {
   startFromOriginal?: boolean;
   copyFromProjectId?: string;
 };
+
+type RandomDanceSource = "original" | "projects";
+const randomSourceKey = (owner: number | null) => `muverse:random-dance-source:${owner ?? "guest"}`;
 
 // Store enough app state in each browser history entry to restore the actual prior screen.
 interface NavEntry {
@@ -244,6 +247,29 @@ export default function Page() {
   useEffect(() => {
     if (account.loaded) setAnalysisUser(accountId);
   }, [account.loaded, accountId]);
+
+  // Random Dance: ใช้ไฮไลต์และฟอร์เมชัน Original เสมอ เว้นแต่ผู้ใช้ตั้งค่าให้ใช้ My Projects
+  // โหมด My Projects ใช้โปรเจกต์ที่ผู้ใช้เลือกไว้ให้คลิปนั้น ไม่มีโปรเจกต์ที่เลือก (หรือโปรเจกต์ไม่มีส่วนนั้น) ใช้ Original
+  const [randomSource, setRandomSource] = useState<RandomDanceSource>("original");
+  useEffect(() => {
+    if (!account.loaded) return;
+    try {
+      setRandomSource(window.localStorage.getItem(randomSourceKey(accountId)) === "projects" ? "projects" : "original");
+    } catch { setRandomSource("original"); }
+  }, [account.loaded, accountId]);
+  function changeRandomSource(next: RandomDanceSource) {
+    setRandomSource(next);
+    try { window.localStorage.setItem(randomSourceKey(accountId), next); } catch { /* storage unavailable */ }
+  }
+  const randomDanceProjectFor = (videoId: string) => randomSource === "projects" ? randomDanceProject(accountId, videoId) : undefined;
+  function randomDanceHighlights(videoId: string) {
+    const project = randomDanceProjectFor(videoId);
+    return project?.highlights?.length ? project.highlights : readSavedHighlights(videoId);
+  }
+  function randomDanceHasFormation(videoId: string) {
+    return Boolean(randomDanceProjectFor(videoId)?.plan.length) || Boolean(readSavedFormations(videoId)?.length);
+  }
+  const isRandomDanceReady = (videoId: string) => Boolean(randomDanceHighlights(videoId)?.length) && randomDanceHasFormation(videoId);
   useEffect(() => watchAuthChange(), []);
   // My Projects: รวมสำเนาในเบราว์เซอร์กับบัญชี (ครั้งแรกจะย้ายโปรเจกต์เก่าขึ้นบัญชี) และดึงใหม่เมื่อกลับมาที่แท็บ
   useEffect(() => {
@@ -252,6 +278,49 @@ export default function Page() {
     const onVisible = () => { if (document.visibilityState === "visible") void syncProjects(accountId); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [account.loaded, accountId]);
+
+  // ไฮไลต์ส่วนตัวแบบเก่า (ก่อนที่ไฮไลต์จะอยู่ในโปรเจกต์) → ใส่ให้โปรเจกต์ของคลิปนั้นที่ยังไม่มีไฮไลต์
+  // ถ้าไม่มีโปรเจกต์ให้ใส่ สร้างโปรเจกต์ใหม่จาก Original ข้อมูลเดิมในบัญชีไม่ถูกลบ
+  const knownVideos = useRef<VideoItem[]>([]);
+  knownVideos.current = [...BUILT_IN_RECOMMENDED.flatMap((playlist) => playlist.items), ...pl.playlists.flatMap((playlist) => playlist.items),
+    ...visits.entries.map((entry) => entry.video), ...(current ? [current] : [])];
+  useEffect(() => {
+    if (!account.loaded) return;
+    let cancelled = false;
+    const migrate = (inSync: boolean) => {
+      if (cancelled || !inSync) return; // ต้องเห็นโปรเจกต์ล่าสุดจากบัญชีก่อน ไม่งั้นอาจสร้างโปรเจกต์ซ้ำ
+      const legacy = readLegacyPersonalHighlights();
+      let changed = false;
+      for (const [videoId, highlights] of Object.entries(legacy)) {
+        const clipProjects = readProjects(accountId).filter((project) => project.video.id === videoId);
+        const lacking = clipProjects.filter((project) => !project.highlights?.length);
+        if (lacking.length) {
+          for (const project of lacking) storeProject({ ...project, highlights, updated: Date.now() });
+        } else {
+          const video = clipProjects[0]?.video ?? knownVideos.current.find((item) => item.id === videoId);
+          if (!video) continue; // ยังไม่รู้ชื่อคลิป รอจนเปิดคลิปหรือเจอในเพลย์ลิสต์/ประวัติ
+          storeProject({
+            id: crypto.randomUUID(), name: `${video.title} (${tr("my highlights", "ไฮไลต์ของฉัน")})`, video, owner: accountId,
+            time: 0, volume: 80, updated: Date.now(), highlights,
+            plan: seedFormationPlan(readSavedFormations(videoId) ?? [], video.durationSec, tr("Formation", "ฟอร์เมชัน")),
+          });
+        }
+        markLegacyHighlightsMigrated(videoId);
+        changed = true;
+      }
+      if (changed) refreshProjects((revision) => revision + 1);
+    };
+    const run = () => {
+      if (Object.keys(readLegacyPersonalHighlights()).length) void syncProjects(accountId).then(migrate);
+    };
+    run();
+    window.addEventListener("muverse:analysis-synced", run);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("muverse:analysis-synced", run);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account.loaded, accountId]);
   useEffect(() => {
     if (!account.loaded || (activeView !== "random" && activeView !== "playlists")) return;
@@ -450,7 +519,7 @@ export default function Page() {
       setFocusSerial((value) => value + 1);
       const playlist = selected ?? source;
       const eligible = playlist?.items.filter((video) =>
-        !!readSavedHighlights(video.id)?.length && !!readSavedFormations(video.id)?.length) ?? [];
+        isRandomDanceReady(video.id)) ?? [];
       if (playlist && eligible.length) {
         const start = current && eligible.some((video) => video.id === current.id)
           ? current : eligible[Math.floor(Math.random() * eligible.length)];
@@ -513,11 +582,7 @@ export default function Page() {
     if (idx < 0) return; // คลิปปัจจุบันถูกลบออกจาก playlist ไปแล้ว
 
     if (mode === "random-dance") {
-      const eligible = source.items.filter((video) => {
-        const highlights = readSavedHighlights(video.id);
-        const formations = readSavedFormations(video.id);
-        return !!highlights?.length && !!formations?.length;
-      });
+      const eligible = source.items.filter((video) => isRandomDanceReady(video.id));
       if (!eligible.length) return;
       return stepShuffle({ ...source, items: eligible }, current, delta, scroll);
     }
@@ -532,11 +597,7 @@ export default function Page() {
 
   function playAll(items: VideoItem[]) {
     if (mode === "random-dance") {
-      const eligible = items.filter((video) => {
-        const highlights = readSavedHighlights(video.id);
-        const formations = readSavedFormations(video.id);
-        return !!highlights?.length && !!formations?.length;
-      });
+      const eligible = items.filter((video) => isRandomDanceReady(video.id));
       if (!eligible.length) {
         window.alert("ยังไม่มีคลิปที่บันทึกผลไฮไลท์และฟอร์เมชันครบทั้งสองอย่าง");
         return;
@@ -552,7 +613,7 @@ export default function Page() {
 
   function startRandomPlaylist(playlist: Playlist) {
     const eligible = playlist.items.filter((video) =>
-      !!readSavedHighlights(video.id)?.length && !!readSavedFormations(video.id)?.length);
+      isRandomDanceReady(video.id));
     if (!eligible.length) {
       window.alert("เพลย์ลิสต์นี้ยังไม่มีคลิปที่บันทึกผลไฮไลท์และฟอร์เมชันครบ");
       return;
@@ -565,12 +626,14 @@ export default function Page() {
   }
 
   const randomDanceEligibleCount = (selected?.items ?? []).filter((video) =>
-    !!readSavedHighlights(video.id)?.length && !!readSavedFormations(video.id)?.length).length;
+    isRandomDanceReady(video.id)).length;
   void analysisRevision;
-  const currentHasSavedFormation = current ? !!readSavedFormations(current.id)?.length : false;
+  const currentHasSavedFormation = current ? randomDanceHasFormation(current.id) : false;
   const randomDanceSessionActive = activeView === "random" && mode === "random-dance" && sourceId !== null;
+  const currentRandomProject = randomDanceSessionActive && current ? randomDanceProjectFor(current.id) : undefined;
+  const randomHighlights = currentRandomProject?.highlights?.length ? currentRandomProject.highlights : auto.segments;
   const firstHighlight = randomDanceSessionActive && currentHasSavedFormation
-    ? [...auto.segments].sort((a, b) => a.start - b.start)[0] : undefined;
+    ? [...randomHighlights].sort((a, b) => a.start - b.start)[0] : undefined;
   const focusRange = current && firstHighlight ? {
     start: Math.max(0, firstHighlight.start - 4),
     end: firstHighlight.end + 4,
@@ -637,7 +700,7 @@ export default function Page() {
   useEffect(() => {
     if (!isClipView || mode !== "random-dance" || !source || !current) return;
     const eligible = source.items.filter((video) =>
-      !!readSavedHighlights(video.id)?.length && !!readSavedFormations(video.id)?.length);
+      isRandomDanceReady(video.id));
     if (eligible.some((video) => video.id === current.id)) {
       randomSkipGuard.current = null;
       return;
@@ -721,7 +784,9 @@ export default function Page() {
           const latest = projects.find((item) => item.id === id);
           if (projectId && !latest) throw new Error("Project was deleted");
           const name = projectName ?? latest?.name ?? (newProjectId ? defaultProjectName(video, projects) : video.title);
-          storeProject({ id, name, video, time, volume, owner: accountId, updated: Date.now(), plan });
+          // keep the project's own highlights and Random Dance choice; a copy of a project also copies its highlights
+          const copiedHighlights = latest ? undefined : projects.find((item) => item.id === editingProject.copyFromProjectId)?.highlights;
+          storeProject({ ...latest, ...(copiedHighlights ? { highlights: copiedHighlights } : {}), id, name, video, time, volume, owner: accountId, updated: Date.now(), plan });
           if (newProjectId && window.history.state?.mv?.project?.newProjectId === newProjectId) {
             const state = window.history.state;
             window.history.replaceState({ ...state, mv: { ...state.mv, project: { ...editingProject, projectId: id, newProjectId: undefined } } }, "");
@@ -902,6 +967,11 @@ export default function Page() {
           <div className="practice-layout">
           <div className="player-column"><YouTubePlayer
             language={displayLanguage}
+            preferredProjectId={randomDanceSessionActive ? currentRandomProject?.id ?? "" : undefined}
+            onChooseRandomDanceProject={account.loaded ? (projectId) => {
+              setRandomDanceProject(accountId, current.id, projectId);
+              refreshProjects((revision) => revision + 1);
+            } : undefined}
             videoId={current.id}
             videoTitle={current.title}
             onOpenFormationStudio={(time, volume, duration, projectId, copyFromCurrent) => openFormationStudio({
@@ -909,7 +979,7 @@ export default function Page() {
             }, time, volume, "clip", projectId, copyFromCurrent)}
             showAnalysisTools={!isTutorial || current.id === SIS_MIRROR_PRACTICE_ID || clipProjects.length > 0}
             formationProjects={clipProjects}
-            onSaveFormationProject={account.loaded ? (plan, time, volume, duration, projectId, name) => {
+            onSaveFormationProject={account.loaded ? (plan, time, volume, duration, projectId, name, highlights) => {
               const projects = readProjects(accountId);
               const existing = projects.find((project) => project.id === projectId && project.video.id === current.id);
               if (projectId && !existing) throw new Error("Project was deleted");
@@ -918,7 +988,7 @@ export default function Page() {
                 video: { ...current, durationSec: duration || current.durationSec },
                 owner: accountId, time, volume,
               };
-              storeProject({ ...project, plan, updated: Date.now() });
+              storeProject({ ...project, plan, ...(highlights ? { highlights } : {}), updated: Date.now() });
               refreshProjects((revision) => revision + 1);
               return project.id;
             } : undefined}
@@ -930,7 +1000,7 @@ export default function Page() {
             onFocusRangeEnd={() => step(1, false)}
             loopOne={!!source && mode === "single"}
             highlights={auto.segments}
-            onHighlightsChange={auto.saveEdits}
+            onHighlightsChange={account.user?.isAdmin ? auto.saveEdits : undefined}
             videoFooter={source ? (
               <div className="video-footer-actions">
                   <button type="button" onClick={() => step(-1, false)}>⏮ ก่อนหน้า</button>
@@ -981,6 +1051,17 @@ export default function Page() {
           <span className="eyebrow">{tr("THE NONSTOP DANCE FLOOR", "แดนซ์ฟลอร์เต้นไม่หยุด")}</span>
           <h1>{tr("RANDOM DANCE.", "เต้นแบบสุ่ม")}</h1>
           <p>{tr("Choose a playlist to start your random dance session.", "เลือกเพลย์ลิสต์เพื่อเริ่มเซสชันเต้นแบบสุ่ม")}</p>
+          <div className="random-source" role="group" aria-labelledby="random-source-label">
+            <span id="random-source-label">{tr("Highlights & formations", "ไฮไลต์และฟอร์เมชัน")}</span>
+            <div className="random-source__switch">
+              <button type="button" aria-pressed={randomSource === "original"} onClick={() => changeRandomSource("original")}>Original</button>
+              <button type="button" aria-pressed={randomSource === "projects"} onClick={() => changeRandomSource("projects")}>My Projects</button>
+            </div>
+            <small>{randomSource === "original"
+              ? tr("Uses each clip's Original highlights and formation.", "ใช้ไฮไลต์และฟอร์เมชัน Original ของแต่ละคลิป")
+              : tr("Uses the project you picked for each clip (set it in Practice › My Projects). Clips without one use Original.",
+                "ใช้โปรเจกต์ที่คุณเลือกไว้ให้แต่ละคลิป (ตั้งได้ที่ Practice › My Projects) คลิปที่ไม่ได้เลือกจะใช้ Original")}</small>
+          </div>
         </div>
         {hasAccount && <>
         <div className="random-section-heading">
@@ -1058,7 +1139,7 @@ export default function Page() {
         onPlay={(video) => {
           if (!selected) return;
           if (mode === "random-dance" &&
-            (!readSavedHighlights(video.id)?.length || !readSavedFormations(video.id)?.length)) {
+            !isRandomDanceReady(video.id)) {
             window.alert("คลิปนี้ยังไม่มีผลไฮไลท์และฟอร์เมชันที่บันทึกครบ จึงข้ามในโหมด Random Dance");
             return;
           }

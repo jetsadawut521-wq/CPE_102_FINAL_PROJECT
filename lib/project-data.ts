@@ -42,6 +42,9 @@ export function cleanProjects(value: unknown[], userId: number) {
     const video = cleanVideo(entry.video);
     const cleaned = cleanData("formations", { formations: [], plan: entry.plan }) as { plan?: unknown[] } | null;
     if (!video || !cleaned?.plan) { rejected++; continue; }
+    // ไฮไลต์ของโปรเจกต์ (ถ้ามี) ตรวจแบบเดียวกับไฮไลต์ของคลิป รูปแบบผิดจะไม่เก็บไฮไลต์ แต่ยังเก็บโปรเจกต์
+    const highlights = entry.highlights === undefined ? null
+      : (cleanData("highlights", { segments: entry.highlights }) as { segments?: unknown[] } | null)?.segments ?? null;
     out.push({
       id,
       name: str(entry.name, 200) ?? video.title,
@@ -51,6 +54,8 @@ export function cleanProjects(value: unknown[], userId: number) {
       volume: num(entry.volume, 0, 100) ? entry.volume : 80,
       updated: entry.updated,
       plan: cleaned.plan,
+      ...(highlights ? { highlights } : {}),
+      ...(entry.randomDance === true ? { randomDance: true } : {}),
     });
     seen.add(id);
   }

@@ -4,7 +4,7 @@
 // เล่น/หยุด, Seekbar, แตะสองครั้งข้าม/ย้อน 10 วิ, ปรับเสียง (จำค่าไว้), กลับด้านซ้าย-ขวา,
 // คีย์ลัด (Space / ← → / ↑ ↓), เต็มจอ
 
-import { useCallback, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { YT_STATE, formatTime, loadYouTubeApi, youtubePlaybackStart, type YTEvent, type YTPlayer } from "@/lib/youtube";
 import type { AutoSegment } from "@/lib/highlight-analysis";
 import { cacheOriginalFormations, readAnalysisPlan, readSavedFormations, readStageCalibration, saveStageCalibration,
@@ -18,8 +18,12 @@ interface Props {
   videoId: string;
   videoTitle?: string;
   showAnalysisTools?: boolean;
-  formationProjects?: { id: string; name: string; plan: FormationSection[] }[];
-  onSaveFormationProject?: (plan: FormationSection[], time: number, volume: number, duration: number, projectId?: string, name?: string) => string;
+  formationProjects?: { id: string; name: string; plan: FormationSection[]; highlights?: AutoSegment[]; randomDance?: boolean }[];
+  /** เลือกโปรเจกต์ที่ Random Dance ใช้กับคลิปนี้ (null = ไม่เลือก ใช้ Original) */
+  onChooseRandomDanceProject?: (projectId: string | null) => void;
+  /** Random Dance: project whose formation/highlights to show ("" = Original). Undefined = the user picks. */
+  preferredProjectId?: string;
+  onSaveFormationProject?: (plan: FormationSection[], time: number, volume: number, duration: number, projectId?: string, name?: string, highlights?: AutoSegment[]) => string;
   onOpenFormationStudio?: (time: number, volume: number, duration: number, projectId?: string | null, copyFromCurrent?: boolean) => void;
   autoPlay?: boolean;
   onEnded?: () => void;
@@ -27,7 +31,8 @@ interface Props {
   onNext?: () => void;
   onError?: (code: number) => void; // รหัส error จาก YouTube (เช่น 101/150 = ฝังไม่ได้)
   loopOne?: boolean; // เล่นคลิปนี้ซ้ำไปเรื่อย ๆ: จบแล้วเริ่มใหม่เองและไม่เรียก onEnded
-  highlights?: AutoSegment[]; // ท่อนยอดนิยมที่ระบบวิเคราะห์ให้ แสดงบนแถบกรอ (ว่าง = ไม่แสดง)
+  highlights?: AutoSegment[]; // ไฮไลต์ Original ของคลิป แสดงบนแถบกรอ (ว่าง = ไม่แสดง)
+  /** admin เท่านั้น: บันทึกไฮไลต์ Original ผู้ใช้ทั่วไปแก้ไฮไลต์ในโปรเจกต์ */
   onHighlightsChange?: (segments: AutoSegment[]) => void;
   enableFocusRange?: boolean; // อนุญาตให้โหมด Random Dance ข้าม/หยุดตามช่วงที่กำหนด
   focusRange?: { start: number; end: number; key: string };
@@ -101,10 +106,16 @@ const DEFAULT_CALIBRATION: StageCorner[] = [
   { x: 0.82, y: 0.82 }, { x: 0.18, y: 0.82 },
 ];
 
-export default function YouTubePlayer({ language = "English", videoId, videoTitle, showAnalysisTools = true, formationProjects = [], onSaveFormationProject, onOpenFormationStudio, autoPlay = true, onEnded, onPrevious, onNext, onError, loopOne = false, highlights = NO_HIGHLIGHTS,
-  onHighlightsChange, enableFocusRange = false, focusRange, onFocusRangeEnd, videoInfo, videoFooter }: Props) {
+export default function YouTubePlayer({ language = "English", videoId, videoTitle, showAnalysisTools = true, formationProjects = [], onSaveFormationProject, onOpenFormationStudio, autoPlay = true, onEnded, onPrevious, onNext, onError, loopOne = false, highlights: originalHighlights = NO_HIGHLIGHTS,
+  onHighlightsChange, preferredProjectId, onChooseRandomDanceProject, enableFocusRange = false, focusRange, onFocusRangeEnd, videoInfo, videoFooter }: Props) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => th ? thai : english;
+  // แผน/ไฮไลต์ที่แสดง: Original เป็นค่าเริ่มต้น หรือโปรเจกต์ที่ผู้ใช้เลือก (โปรเจกต์ที่ไม่มีไฮไลต์ของตัวเองใช้ของ Original)
+  const [formationProjectId, setFormationProjectId] = useState(preferredProjectId ?? "");
+  const projectHighlights = formationProjects.find((project) => project.id === formationProjectId)?.highlights;
+  const projectHighlightsKey = JSON.stringify(projectHighlights ?? null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const highlights = useMemo(() => projectHighlights ?? originalHighlights, [projectHighlightsKey, originalHighlights]);
   const languageRef = useRef(language);
   useEffect(() => { languageRef.current = language; }, [language]);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -203,8 +214,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const [calibrationDraft, setCalibrationDraft] = useState<StageCorner[]>([]);
   const [stageCorners, setStageCorners] = useState<StageCorner[]>([]);
   const [formationPlan, setFormationPlan] = useState<FormationSection[] | null>(null);
-  const [showFormationPlan, setShowFormationPlan] = useState(true);
-  const [formationProjectId, setFormationProjectId] = useState("");
+  // แผนที่เคยบันทึกกับคลิป (ข้อมูลเก่า) ไม่แสดงเป็นค่าเริ่มต้น เริ่มที่ Original เสมอ
+  const [showFormationPlan, setShowFormationPlan] = useState(false);
   const studioPickerRef = useRef<HTMLDialogElement>(null);
   const [choosingProjectStart, setChoosingProjectStart] = useState(false);
   const projectChoicesId = useId();
@@ -256,7 +267,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     setCalibrationDraft([]);
     setStageCorners(corners ?? []);
     setFormationPlan(readAnalysisPlan(videoId));
-    setShowFormationPlan(true);
+    setShowFormationPlan(false);
     setFormationProjectId("");
     studioPickerRef.current?.close();
     projectChoicesRef.current?.hidePopover();
@@ -279,6 +290,10 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     window.addEventListener("muverse:analysis-synced", onAnalysisSynced);
     return () => window.removeEventListener("muverse:analysis-synced", onAnalysisSynced);
   }, [videoId, calibrationArmed]);
+
+  useEffect(() => {
+    if (preferredProjectId !== undefined) setFormationProjectId(preferredProjectId);
+  }, [videoId, preferredProjectId]);
 
   const selectedFormationProject = formationProjects.find((project) => project.id === formationProjectId);
   const savedFormationPlan = selectedFormationProject?.plan ?? (showFormationPlan ? formationPlan : null);
@@ -430,6 +445,23 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     } catch {
       setFormationSaveError(true);
     }
+  }
+
+  /** บันทึกไฮไลต์ลงที่ที่ผู้ใช้เลือก: โปรเจกต์ที่มีอยู่, สำเนาใหม่จาก Original หรือ Original (admin) */
+  function saveHighlightTarget(segments: AutoSegment[], target: HighlightTarget) {
+    if (target.kind === "original") {
+      if (!onHighlightsChange) throw new Error("Only admins can edit the Original highlights");
+      onHighlightsChange(segments);
+      return;
+    }
+    if (!onSaveFormationProject) throw new Error("Project storage unavailable");
+    const project = target.kind === "project" ? formationProjects.find((item) => item.id === target.id) : undefined;
+    if (target.kind === "project" && !project) throw new Error("Project was deleted");
+    // สำเนาใหม่ = Original ทั้งฟอร์เมชันและไฮไลต์ แล้วใส่ไฮไลต์ที่แก้
+    const plan = project?.plan ?? (formationTimeline.length ? seedFormationPlan(formationTimeline, duration, tr("Formation", "ฟอร์เมชัน")) : []);
+    const id = onSaveFormationProject(plan, time, volume, duration, project?.id,
+      target.kind === "new" ? target.name.trim() || nextProjectName() : undefined, segments);
+    setFormationProjectId(id);
   }
 
   const showFlash = useCallback((text: string, pos: FlashState["pos"]) => {
@@ -1173,7 +1205,10 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
         </label>
       )}
       <HighlightEditor key={`fullscreen-highlight-editor-${videoId}`} highlights={highlights} duration={duration}
-        currentTime={time} onSave={onHighlightsChange} language={language} draft={highlightDraft} setDraft={setHighlightDraft} />
+        currentTime={time} language={language} draft={highlightDraft} setDraft={setHighlightDraft}
+        projects={formationProjects} selectedProjectId={selectedFormationProject?.id}
+        originalHighlights={originalHighlights} canEditOriginal={Boolean(onHighlightsChange)} canSaveProjects={Boolean(onSaveFormationProject)}
+        newProjectName={nextProjectName} onSaveTarget={saveHighlightTarget} />
     </section>
   );
 
@@ -1281,10 +1316,12 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
           highlights={highlights}
           duration={duration}
           currentTime={time}
-          onSave={onHighlightsChange}
           language={language}
           draft={highlightDraft}
           setDraft={setHighlightDraft}
+          projects={formationProjects} selectedProjectId={selectedFormationProject?.id}
+        originalHighlights={originalHighlights} canEditOriginal={Boolean(onHighlightsChange)} canSaveProjects={Boolean(onSaveFormationProject)}
+        newProjectName={nextProjectName} onSaveTarget={saveHighlightTarget}
         />}
 
         {/* ปกติแสดงเป็นแถวใต้จอ แต่ตอนเต็มจอจะไปอยู่ในเมนูจุดสามจุดแทน */}
@@ -1623,8 +1660,19 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                           studioPickerRef.current?.showModal();
                         }}><span aria-hidden="true">+</span></button>}
                     </div>
-                    {formationProjects.map((project) => <button key={project.id} type="button" aria-pressed={selectedFormationProject?.id === project.id}
-                      onClick={() => choosePracticeFormation(project.id)}>{project.name}</button>)}
+                    {formationProjects.map((project) => <div key={project.id} className="yp-formation-project-row">
+                      <button type="button" aria-pressed={selectedFormationProject?.id === project.id}
+                        onClick={() => choosePracticeFormation(project.id)}>{project.name}</button>
+                      {onChooseRandomDanceProject && <button type="button" className="yp-formation-project-random"
+                        aria-pressed={Boolean(project.randomDance)}
+                        aria-label={project.randomDance
+                          ? tr(`Stop using “${project.name}” in Random Dance`, `เลิกใช้ “${project.name}” ใน Random Dance`)
+                          : tr(`Use “${project.name}” in Random Dance`, `ใช้ “${project.name}” ใน Random Dance`)}
+                        title={tr("Use this project in Random Dance (My Projects mode)", "ใช้โปรเจกต์นี้ใน Random Dance (โหมด My Projects)")}
+                        onClick={() => onChooseRandomDanceProject(project.randomDance ? null : project.id)}>
+                        {project.randomDance ? "★" : "☆"} <span>Random</span>
+                      </button>}
+                    </div>)}
                     {!formationProjects.length && <small>{tr("No saved projects for this clip.", "คลิปนี้ยังไม่มีโปรเจกต์ที่บันทึกไว้")}</small>}
                   </div>
                 </div>
@@ -1708,29 +1756,66 @@ function toHighlightSegment({ source, label, start, end }: HighlightDraft): Auto
   return { ...source, label, start: timeNumber(start, source.start), end: timeNumber(end, source.end) };
 }
 
-function HighlightEditor({ highlights, duration, currentTime, onSave, language, draft, setDraft }: {
+type HighlightTarget = { kind: "project"; id: string } | { kind: "new"; name: string } | { kind: "original" };
+const ORIGINAL_TARGET = "__original__";
+
+/**
+ * แก้ไฮไลต์: Original แก้ไม่ได้ (ยกเว้น admin) — แก้ในโปรเจกต์ที่เลือก หรือสร้างสำเนาจาก Original เป็นโปรเจกต์ใหม่
+ * แสดงชัดเจนว่ากำลังแก้ลงที่ไหน และล็อกการเปลี่ยนปลายทางเมื่อมีการแก้ที่ยังไม่บันทึก
+ */
+function HighlightEditor({ highlights, duration, currentTime, language, draft, setDraft, projects, selectedProjectId,
+  originalHighlights, canEditOriginal, canSaveProjects, newProjectName, onSaveTarget }: {
   highlights: AutoSegment[];
   duration: number;
   currentTime: number;
-  onSave?: (segments: AutoSegment[]) => void;
   language: string;
   draft: HighlightDraft[] | null;
   setDraft: React.Dispatch<React.SetStateAction<HighlightDraft[] | null>>;
+  projects: { id: string; name: string; highlights?: AutoSegment[] }[];
+  selectedProjectId?: string;
+  originalHighlights: AutoSegment[];
+  canEditOriginal: boolean;
+  canSaveProjects: boolean;
+  newProjectName: () => string;
+  onSaveTarget: (segments: AutoSegment[], target: HighlightTarget) => void;
 }) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => th ? thai : english;
   const [saved, setSaved] = useState(false);
+  const [target, setTarget] = useState<string>(NEW_PROJECT);
+  const [newName, setNewName] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const segments = draft?.map(toHighlightSegment) ?? [];
   const valid = segments.every(segment => Number.isFinite(segment.start) && Number.isFinite(segment.end) &&
     segment.start >= 0 && segment.end > segment.start && (!duration || segment.end <= duration));
+  const targetProject = projects.find((project) => project.id === target);
+  const canEdit = canSaveProjects || canEditOriginal;
+
+  function sourceFor(value: string) {
+    return projects.find((project) => project.id === value)?.highlights ?? originalHighlights;
+  }
 
   function beginEditing() {
-    setDraft(highlights.map(editableHighlight));
+    const initial = selectedProjectId && projects.some((project) => project.id === selectedProjectId) ? selectedProjectId
+      : canSaveProjects ? NEW_PROJECT : ORIGINAL_TARGET;
+    setTarget(initial);
+    setNewName(newProjectName());
+    setDraft((initial === NEW_PROJECT || initial === ORIGINAL_TARGET ? originalHighlights : highlights).map(editableHighlight));
+    setDirty(false);
     setSaved(false);
+    setSaveError(false);
+  }
+
+  function chooseTarget(value: string) {
+    if (dirty) return;
+    setTarget(value);
+    setDraft(sourceFor(value).map(editableHighlight));
   }
 
   function update(index: number, changes: Partial<Pick<ReturnType<typeof editableHighlight>, "label" | "start" | "end">>) {
     setDraft(items => items?.map((item, i) => i === index ? { ...item, ...changes } : item) ?? null);
+    setDirty(true);
     setSaved(false);
   }
 
@@ -1741,26 +1826,55 @@ function HighlightEditor({ highlights, duration, currentTime, onSave, language, 
     const segment = editableHighlight({ origin: "manual", kind: "chorus", start, end, label: tr("Added segment", "ท่อนที่เพิ่มเอง"),
       confidence: "medium", evidence: tr("Added by user", "เพิ่มโดยผู้ใช้") });
     setDraft(items => [...(items ?? []), segment]);
+    setDirty(true);
     setSaved(false);
   }
 
   function save() {
-    if (!valid || !onSave) return;
-    onSave(segments.sort((a, b) => a.start - b.start));
+    if (!valid) return;
+    const sorted = segments.sort((a, b) => a.start - b.start);
+    try {
+      onSaveTarget(sorted, target === ORIGINAL_TARGET ? { kind: "original" }
+        : targetProject ? { kind: "project", id: targetProject.id } : { kind: "new", name: newName });
+    } catch {
+      setSaveError(true);
+      return;
+    }
     setDraft(null);
+    setDirty(false);
     setSaved(true);
   }
+
+  const editLabel = selectedProjectId ? tr("Edit highlights", "แก้ไขไฮไลท์") : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข");
+  const saveLabel = target === ORIGINAL_TARGET ? tr("Save to Original (admin)", "บันทึกทับ Original (admin)")
+    : targetProject ? tr("Save changes", "บันทึกการแก้ไข") : tr("Save to My Projects", "บันทึกเข้าโปรเจกต์ของฉัน");
 
   return (
     <div className="yp-highlight-editor">
       {!draft ? (
         <>
-          <button type="button" onClick={beginEditing}>{tr("Edit highlights", "แก้ไขไฮไลท์")}</button>
+          <button type="button" onClick={beginEditing} disabled={!canEdit}>{editLabel}</button>
           {saved && <small role="status">{tr("Highlights saved.", "บันทึกไฮไลท์แล้ว")}</small>}
         </>
       ) : (
         <div className="yp-highlight-editor__panel">
           <strong>{tr("Edit highlight segments", "แก้ไขท่อนไฮไลท์")}</strong>
+          <label className="yp-highlight-editor__target">{tr("Editing project", "กำลังแก้ไขโปรเจกต์")}
+            <select value={target} disabled={dirty} onChange={(event) => chooseTarget(event.target.value)}>
+              {canSaveProjects && projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              {canSaveProjects && <option value={NEW_PROJECT}>{tr("New project · copy of Original", "โปรเจกต์ใหม่ · คัดลอกจาก Original")}</option>}
+              {canEditOriginal && <option value={ORIGINAL_TARGET}>{tr("Original (admin)", "Original (admin)")}</option>}
+            </select>
+          </label>
+          {target === NEW_PROJECT && <label className="yp-highlight-editor__target">{tr("Project name", "ชื่อโปรเจกต์")}
+            <input value={newName} maxLength={180} onChange={(event) => setNewName(event.target.value)} />
+          </label>}
+          <small role="status">
+            {target === ORIGINAL_TARGET ? tr("You are editing the shared Original highlights for everyone.", "กำลังแก้ไฮไลต์ Original ที่ทุกคนใช้ร่วมกัน")
+              : targetProject ? tr(`Saving to “${targetProject.name}”.`, `บันทึกลงโปรเจกต์ “${targetProject.name}”`)
+                : tr("Original stays unchanged. Saving adds this copy to My Projects.", "Original จะไม่ถูกแก้ไข การบันทึกจะเพิ่มสำเนานี้ลงใน My Projects")}
+            {dirty && <> {tr("Save or cancel before switching.", "บันทึกหรือยกเลิกก่อนจึงจะเปลี่ยนปลายทางได้")}</>}
+          </small>
           {draft.length === 0 && <small>{tr("No highlights yet. Select Add segment to create one.", "ยังไม่มีท่อนไฮไลท์ กด “เพิ่มท่อน” เพื่อสร้างเอง")}</small>}
           {draft.map((segment, index) => (
             <fieldset className="yp-highlight-editor__row" key={segment.id}>
@@ -1776,14 +1890,15 @@ function HighlightEditor({ highlights, duration, currentTime, onSave, language, 
                 <input type="number" min={0} max={duration || undefined} step={0.01} value={segment.end}
                   onChange={event => update(index, { end: event.target.value })} />
               </label>
-              <button type="button" onClick={() => setDraft(items => items?.filter((_, i) => i !== index) ?? null)}>{tr("Remove segment", "ลบท่อน")}</button>
+              <button type="button" onClick={() => { setDraft(items => items?.filter((_, i) => i !== index) ?? null); setDirty(true); }}>{tr("Remove segment", "ลบท่อน")}</button>
             </fieldset>
           ))}
           <div className="yp-highlight-editor__actions">
             <button type="button" onClick={addSegment} disabled={!duration}>{tr("Add segment at current time", "เพิ่มท่อน ณ เวลาปัจจุบัน")}</button>
-            <button type="button" onClick={() => setDraft(null)}>{tr("Cancel", "ยกเลิก")}</button>
-            <button type="button" onClick={save} disabled={!valid}>{tr("Save changes", "บันทึกการแก้ไข")}</button>
+            <button type="button" onClick={() => { setDraft(null); setDirty(false); }}>{tr("Cancel", "ยกเลิก")}</button>
+            <button type="button" onClick={save} disabled={!valid}>{saveLabel}</button>
             {!valid && <small role="alert">{tr("Check the start and end: values must be non-negative, end must be after start, and within the video duration.", "ตรวจเวลาเริ่มและเวลาจบ: ต้องไม่ติดลบ เวลาจบต้องมากกว่าเวลาเริ่มและไม่เกินความยาวคลิป")}</small>}
+            {saveError && <small role="alert">{tr("Could not save these highlights.", "บันทึกไฮไลท์ไม่สำเร็จ")}</small>}
           </div>
         </div>
       )}
