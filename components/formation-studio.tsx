@@ -60,6 +60,9 @@ interface Props {
   /** Saved project only: whether Random Dance uses this project for its clip, and the toggle. */
   randomDance?: boolean;
   onToggleRandomDance?: () => void;
+  /** Saved project only: propose it as the clip's Original (admins replace the Original). */
+  onProposeOriginal?: () => void;
+  isAdmin?: boolean;
 }
 
 interface DraftHistory {
@@ -69,7 +72,7 @@ interface DraftHistory {
   group?: number;
 }
 
-export default function FormationStudio({ videoId, videoTitle, projectName, pendingProjectName, onProjectNameChange, hasSavedProject, enteredFromClip, language, duration: videoDuration, currentTime, volume, analysis, highlights, saved, pendingDraft, onDraftChange, onSave, onClose, onDeleteProject, randomDance, onToggleRandomDance }: Props) {
+export default function FormationStudio({ videoId, videoTitle, projectName, pendingProjectName, onProjectNameChange, hasSavedProject, enteredFromClip, language, duration: videoDuration, currentTime, volume, analysis, highlights, saved, pendingDraft, onDraftChange, onSave, onClose, onDeleteProject, randomDance, onToggleRandomDance, onProposeOriginal, isAdmin = false }: Props) {
   const tr = (en: string, th: string) => language === "ไทย" ? th : en;
   const projectSaveLabel = hasSavedProject
     ? tr("Save changes", "บันทึกการเปลี่ยนแปลง")
@@ -948,6 +951,9 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
                 {randomDance ? tr("★ Used in Random Dance · stop", "★ ใช้ใน Random Dance อยู่ · เลิกใช้") : tr("☆ Use in Random Dance", "☆ ใช้ใน Random Dance")}
               </button> : <button type="button" disabled title={tr("Save the project first", "บันทึกโปรเจกต์ก่อน")}>
                 {tr("☆ Use in Random Dance (save first)", "☆ ใช้ใน Random Dance (บันทึกก่อน)")}
+              </button>}
+              {onProposeOriginal && <button type="button" onClick={() => { closeMoreActions(true); previewControls.current?.pause(); onProposeOriginal(); }}>
+                {isAdmin ? tr("Use as Original (admin)…", "ใช้เป็น Original (admin)…") : tr("Propose as Original…", "เสนอให้เป็น Original…")}
               </button>}
               {onDeleteProject && <button className="formation-studio__delete-link" type="button" onClick={() => {
                 closeMoreActions(true);

@@ -24,7 +24,7 @@ import { goToLogin, useAccount, watchAuthChange } from "@/lib/use-account";
 import ProfileRow from "@/components/profile-row";
 import type { VideoItem } from "@/lib/youtube";
 import ReportButton from "@/components/report-button";
-import AnalysisActions from "@/components/analysis-actions";
+import ProposeOriginalDialog from "@/components/propose-original";
 
 const MODE_KEY = "muverse:playmode";
 const SIS_MIRROR_PRACTICE_ID = "n-g2ERvuWUM";
@@ -208,6 +208,7 @@ export default function Page() {
   const [mode, setMode] = useState<PlayMode>("sequential");
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [, refreshProjects] = useState(0);
+  const [proposingProject, setProposingProject] = useState<ReturnType<typeof readProjects>[number] | null>(null);
   useProjectsRevision();
   const [focusSerial, setFocusSerial] = useState(0);
   const isTutorial = !!current && (current.category === "tutorial" || classifyVideo(current.title) === "tutorial");
@@ -766,6 +767,8 @@ export default function Page() {
           if (name === undefined) studioDraftNames.current.delete(draftKey);
           else studioDraftNames.current.set(draftKey, name);
         }}
+        isAdmin={account.user?.isAdmin === true}
+        onProposeOriginal={existingProject ? () => setProposingProject(existingProject) : undefined}
         randomDance={Boolean(existingProject?.randomDance)}
         onToggleRandomDance={existingProject ? () => {
           setRandomDanceProject(accountId, video.id, existingProject.randomDance ? null : existingProject.id);
@@ -800,6 +803,8 @@ export default function Page() {
           }
         }}
       />
+      <ProposeOriginalDialog project={proposingProject} language={displayLanguage} isAdmin={account.user?.isAdmin === true}
+        onClose={() => setProposingProject(null)} />
     </main>;
   }
 
@@ -851,6 +856,7 @@ export default function Page() {
         language={displayLanguage}
         owner={accountId}
         onLogin={goToLogin}
+        isAdmin={account.user?.isAdmin === true}
         onNewProject={() => {
           focusPracticeSearch.current = true;
           navigate("practice");
@@ -1027,7 +1033,6 @@ export default function Page() {
                   </button>
                 </>}
                 <ReportButton videoId={current.id} language={displayLanguage} compact />
-                <AnalysisActions videoId={current.id} language={displayLanguage} compact />
               </div>}
             />}
           /></div>

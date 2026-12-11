@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FORMATION_COLORS, type FormationSection } from "@/lib/formation-plan";
 import type { AutoSegment } from "@/lib/highlight-analysis";
+import ProposeOriginalDialog from "@/components/propose-original";
 import type { VideoItem } from "@/lib/youtube";
 
 export interface FormationProject {
@@ -180,12 +181,13 @@ export function useProjectsRevision() {
   return revision;
 }
 
-export default function FormationProjects({ language, owner, onNewProject, onOpen, accountMenu, onLogin }: {
+export default function FormationProjects({ language, owner, onNewProject, onOpen, accountMenu, onLogin, isAdmin = false }: {
   language: string;
   owner: number | null;
   onNewProject: () => void;
   /** Guests: projects need an account. */
   onLogin?: () => void;
+  isAdmin?: boolean;
   accountMenu: ReactNode;
   onOpen: (video: VideoItem, time?: number, volume?: number, projectId?: string) => void;
 }) {
@@ -198,6 +200,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
   const [name, setName] = useState("");
   const [storageError, setStorageError] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [proposing, setProposing] = useState<ConfirmedFormationProject | null>(null);
   useProjectsRevision();
   const listed = readProjects(owner).sort((a, b) => b.updated - a.updated);
   const selected = listed.find((project) => project.id === actionId);
@@ -293,6 +296,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
       {showAll ? tr("Show fewer", "แสดงน้อยลง") : tr("Show more", "เพิ่มเติม")}
     </button>}
     </>}
+    <ProposeOriginalDialog project={proposing} language={language} isAdmin={isAdmin} onClose={() => setProposing(null)} />
     <dialog ref={dialogRef} className="formation-projects__dialog" aria-labelledby="project-action-title"
       onClose={() => setActionId(null)}>
       {selected && <>
@@ -304,6 +308,9 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
             onOpen(selected.video, selected.time, selected.volume, selected.id);
           }}>{tr("Open Project", "เปิดโปรเจกต์")}</button>
           <button type="button" onClick={() => { setStorageError(false); setMode("rename"); }}>{tr("Rename", "เปลี่ยนชื่อ")}</button>
+          <button type="button" onClick={() => { dialogRef.current?.close(); setProposing(selected); }}>
+            {isAdmin ? tr("Use as Original (admin)", "ใช้เป็น Original (admin)") : tr("Propose as Original", "เสนอให้เป็น Original")}
+          </button>
           <button type="button" onClick={() => applyAction(() => storeProject({
             ...selected, id: crypto.randomUUID(), name: tr(`${selected.name} (Copy)`, `${selected.name} (สำเนา)`), updated: Date.now(), randomDance: false,
           }))}>{tr("Duplicate", "ทำสำเนา")}</button>

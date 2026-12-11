@@ -1875,3 +1875,23 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 :root[data-theme="dark"] .yp-metronome__detect-msg.is-error {
   color: #fca5a5;
 }
+
+/* Propose / use a project as the clip's Original */
+.propose-original {
+  width:min(540px, calc(100vw - 28px)); max-height:calc(100dvh - 28px); padding:clamp(18px, 3vw, 22px);
+  border:1px solid var(--line); border-radius:20px; background:#fff; color:#171717; box-shadow:0 12px 32px #0003;
+}
+.propose-original[open] { display:grid; gap:14px; }
+.propose-original::backdrop { background:#0007; }
+.propose-original h2 { margin:0; font-size:clamp(22px, 3.6vw, 30px); line-height:1.2; }
+.propose-original p, .propose-original ul { margin:0; line-height:1.45; }
+.propose-original ul { padding-left:20px; }
+.propose-original__project { font-weight:700; overflow-wrap:anywhere; }
+.propose-original__pending { color:#9a3412; }
+.propose-original__ok { color:#166534; }
+.propose-original__error { color:#b42318; }
+.propose-original label { display:grid; gap:6px; font-size:.9rem; }
+.propose-original textarea { box-sizing:border-box; width:100%; padding:10px; border:1px solid var(--line); border-radius:12px; font:inherit; resize:vertical; }
+.propose-original__actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.muverse-app .propose-original__actions button, .propose-original__actions button { min-height:48px; border-radius:999px!important; font-weight:700; }
+.muverse-app .propose-original__actions .propose-original__primary, .propose-original__actions .propose-original__primary { background:var(--lime)!important; border-color:var(--lime)!important; color:#111; }

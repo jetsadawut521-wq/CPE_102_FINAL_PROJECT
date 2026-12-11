@@ -93,6 +93,36 @@ CREATE TABLE IF NOT EXISTS user_metronome (
   PRIMARY KEY (user_id, video_id)
 );
 
+-- ข้อเสนอให้ใช้โปรเจกต์ของผู้ใช้เป็น Original (admin อนุมัติ/ปฏิเสธ) เก็บสำเนา ณ ตอนที่เสนอ
+CREATE TABLE IF NOT EXISTS original_proposals (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  video_id     TEXT    NOT NULL,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_name TEXT    NOT NULL,
+  video_title  TEXT,
+  formations   TEXT,
+  highlights   TEXT,
+  note         TEXT,
+  status       TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
+  created_at   INTEGER NOT NULL,
+  resolved_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_at  INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_proposals_pending_once ON original_proposals(user_id, video_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_proposals_status ON original_proposals(status, created_at);
+
+-- Original ฉบับก่อนหน้า (ทุกครั้งที่ถูกแทนที่) ให้ admin ย้อนกลับได้
+CREATE TABLE IF NOT EXISTS original_history (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  video_id    TEXT    NOT NULL,
+  kind        TEXT    NOT NULL CHECK (kind IN ('highlights', 'formations')),
+  data        TEXT    NOT NULL,
+  replaced_at INTEGER NOT NULL,
+  replaced_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  proposal_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_original_history_video ON original_history(video_id, replaced_at);
+
 -- รายงานปัญหาผลหลักจากผู้ใช้ เป็นแค่การแจ้ง admin (ดูที่ /admin/reports) ระบบไม่เปลี่ยนผลหลักเอง
 -- status: open = รอดู, dismissed = ผลถูกแล้ว, reset = ลบผลวิเคราะห์เสียงให้วิเคราะห์ใหม่, fixed = admin ใช้ผลของตัวเองทับผลหลักแล้ว
 CREATE TABLE IF NOT EXISTS analysis_reports (

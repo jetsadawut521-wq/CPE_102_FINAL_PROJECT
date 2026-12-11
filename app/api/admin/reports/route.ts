@@ -2,7 +2,7 @@
 // GET  /api/admin/reports → { reports: ReportGroup[] } รายงานที่ยังเปิดอยู่ รวมตามคลิป + เหตุผล
 // POST /api/admin/reports body: { videoId, reason, action: "dismiss" | "reset-audio" }
 //      dismiss = ผลถูกแล้ว ปิดรายงาน / reset-audio = ลบผลวิเคราะห์เสียง (BPM) ให้วิเคราะห์ใหม่ แล้วปิดรายงาน
-// การแก้ไฮไลต์/ฟอร์เมชัน admin ทำในหน้าคลิปเอง แล้วกด "ใช้ผลของฉันเป็นผลหลัก" (POST /api/analysis/VIDEO_ID)
+// การแก้ไฮไลต์/ฟอร์เมชัน: admin ทำโปรเจกต์ที่ถูกต้อง แล้ว "ใช้เป็น Original (admin)" (POST /api/analysis/proposals, apply: true)
 import { NextRequest, NextResponse } from "next/server";
 import { isReason, listOpenReports, resolveReports, VIDEO_ID_RE } from "@/lib/analysis-store";
 import { currentUser, isAdmin, sameOrigin } from "@/lib/session";
