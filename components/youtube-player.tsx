@@ -13,6 +13,17 @@ import { FORMATION_COLORS, fitFormationPlanToVideo, sectionAt, seedFormationPlan
 import MetronomePanel from "@/components/metronome-panel";
 import "./youtube-player.css";
 
+export interface ProjectChange {
+  plan: FormationSection[];
+  projectId?: string;
+  name?: string;
+  highlights?: AutoSegment[];
+  stageCorners?: StageCorner[];
+  time: number;
+  volume: number;
+  duration: number;
+}
+
 interface Props {
   language?: string;
   videoId: string;
@@ -23,7 +34,10 @@ interface Props {
   onChooseRandomDanceProject?: (projectId: string | null) => void;
   /** Random Dance: project whose formation/highlights to show ("" = Original). Undefined = the user picks. */
   preferredProjectId?: string;
-  onSaveFormationProject?: (plan: FormationSection[], time: number, volume: number, duration: number, projectId?: string, name?: string, highlights?: AutoSegment[]) => string;
+  /** Save into a project (new when projectId is undefined). Returns the project id. */
+  onSaveFormationProject?: (change: ProjectChange) => string;
+  /** Guests: called instead of editing/saving, to ask them to log in. */
+  onRequireLogin?: () => void;
   onOpenFormationStudio?: (time: number, volume: number, duration: number, projectId?: string | null, copyFromCurrent?: boolean) => void;
   autoPlay?: boolean;
   onEnded?: () => void;
@@ -107,11 +121,17 @@ const DEFAULT_CALIBRATION: StageCorner[] = [
 ];
 
 export default function YouTubePlayer({ language = "English", videoId, videoTitle, showAnalysisTools = true, formationProjects = [], onSaveFormationProject, onOpenFormationStudio, autoPlay = true, onEnded, onPrevious, onNext, onError, loopOne = false, highlights: originalHighlights = NO_HIGHLIGHTS,
-  onHighlightsChange, preferredProjectId, onChooseRandomDanceProject, enableFocusRange = false, focusRange, onFocusRangeEnd, videoInfo, videoFooter }: Props) {
+  onHighlightsChange, preferredProjectId, onChooseRandomDanceProject, onRequireLogin, enableFocusRange = false, focusRange, onFocusRangeEnd, videoInfo, videoFooter }: Props) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => th ? thai : english;
   // แผน/ไฮไลต์ที่แสดง: Original เป็นค่าเริ่มต้น หรือโปรเจกต์ที่ผู้ใช้เลือก (โปรเจกต์ที่ไม่มีไฮไลต์ของตัวเองใช้ของ Original)
   const [formationProjectId, setFormationProjectId] = useState(preferredProjectId ?? "");
+  // Guests can view and play; editing, saving and analysis ask them to log in.
+  const loginRequired = !onSaveFormationProject && Boolean(onRequireLogin);
+  // Re-analysis when the clip already has an Original goes into a project the user picks (never the Original).
+  const [analysisTarget, setAnalysisTarget] = useState<string>(NEW_PROJECT);
+  const [analysisName, setAnalysisName] = useState("");
+  const [analysisInto, setAnalysisInto] = useState<string | null>(null);
   const projectHighlights = formationProjects.find((project) => project.id === formationProjectId)?.highlights;
   const projectHighlightsKey = JSON.stringify(projectHighlights ?? null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -299,10 +319,13 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const savedFormationPlan = selectedFormationProject?.plan ?? (showFormationPlan ? formationPlan : null);
   const hasFormation = Boolean(formationTimeline.length || savedFormationPlan?.length);
   const analyzingFormation = formationStatus === "loading" || formationStatus === "running";
-  const formationProgress = formationStage === "downloading" ? tr("Preparing the video…", "กำลังเตรียมวิดีโอ…")
+  const formationProgressStep = formationStage === "downloading" ? tr("Preparing the video…", "กำลังเตรียมวิดีโอ…")
     : formationStage === "extracting-frames" ? tr("Selecting sample frames…", "กำลังเลือกเฟรมตัวอย่าง…")
     : formationStage === "projecting-floor" ? tr("Mapping dancer positions…", "กำลังแปลงตำแหน่งนักเต้นลงบนแผนผัง…")
     : tr("Detecting dancer positions…", "กำลังตรวจจับตำแหน่งนักเต้น…");
+  const formationProgress = analysisInto
+    ? `${tr(`Analyzing into “${analysisInto}”`, `กำลังวิเคราะห์ลงโปรเจกต์ “${analysisInto}”`)} · ${formationProgressStep}`
+    : formationProgressStep;
   const visiblePlan = formationEdit?.sections ?? savedFormationPlan;
   const plannedSection = formationEdit
     ? formationEdit.sections.find((section) => section.id === formationEdit.sectionId)
@@ -437,7 +460,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     try {
       if (!onSaveFormationProject) throw new Error("Project storage unavailable");
       const name = formationEdit.projectId ? undefined : formationEdit.newName.trim() || nextProjectName();
-      const id = onSaveFormationProject(plan, time, volume, duration, formationEdit.projectId, name);
+      const id = onSaveFormationProject({ plan, time, volume, duration, projectId: formationEdit.projectId, name });
       setFormationProjectId(id);
       setShowFormationPlan(true);
       setFormationEdit(null);
@@ -459,8 +482,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     if (target.kind === "project" && !project) throw new Error("Project was deleted");
     // สำเนาใหม่ = Original ทั้งฟอร์เมชันและไฮไลต์ แล้วใส่ไฮไลต์ที่แก้
     const plan = project?.plan ?? (formationTimeline.length ? seedFormationPlan(formationTimeline, duration, tr("Formation", "ฟอร์เมชัน")) : []);
-    const id = onSaveFormationProject(plan, time, volume, duration, project?.id,
-      target.kind === "new" ? target.name.trim() || nextProjectName() : undefined, segments);
+    const id = onSaveFormationProject({ plan, time, volume, duration, projectId: project?.id,
+      name: target.kind === "new" ? target.name.trim() || nextProjectName() : undefined, highlights: segments });
     setFormationProjectId(id);
   }
 
@@ -973,6 +996,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const getLiveVideoTime = useCallback(() => safe(playerRef.current?.getCurrentTime()), []);
 
   function openStudioPicker() {
+    if (loginRequired) { onRequireLogin?.(); return; }
     playerRef.current?.pauseVideo();
     setChoosingProjectStart(formationProjects.length === 0);
     studioPickerRef.current?.showModal();
@@ -989,22 +1013,34 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     setFormationStatus("off");
   }, []);
 
+  const toVisibleCorners = useCallback((corners: StageCorner[]) => corners.length === 4
+    ? (mirrored
+      ? [corners[1], corners[0], corners[3], corners[2]].map((point) => ({ x: 1 - point.x, y: point.y }))
+      : corners.map((point) => ({ ...point })))
+    : DEFAULT_CALIBRATION.map((point) => ({ ...point })), [mirrored]);
+
   const beginStageCalibration = useCallback(() => {
+    if (loginRequired) { onRequireLogin?.(); return; }
     // Calibration coordinates are measured against the video frame. Leave the
     // viewport-filling player first so letterboxing cannot shift the corners.
     if (document.fullscreenElement) void document.exitFullscreen();
     playerRef.current?.pauseVideo();
     setFormationError(null);
+    setAnalysisTarget(NEW_PROJECT);
+    setAnalysisName(nextProjectName());
     // Edit a draft only. Existing calibration and analyzed formations remain
     // active until the user explicitly saves a replacement.
-    const visibleCorners = stageCorners.length === 4
-      ? (mirrored
-        ? [stageCorners[1], stageCorners[0], stageCorners[3], stageCorners[2]].map((point) => ({ x: 1 - point.x, y: point.y }))
-        : stageCorners.map((point) => ({ ...point })))
-      : DEFAULT_CALIBRATION.map((point) => ({ ...point }));
-    setCalibrationDraft(visibleCorners);
+    setCalibrationDraft(toVisibleCorners(stageCorners));
     setCalibrationArmed(true);
-  }, [mirrored, stageCorners]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toVisibleCorners, stageCorners, loginRequired, onRequireLogin]);
+
+  const reanalyzing = formationTimeline.length > 0;
+  function chooseAnalysisTarget(value: string) {
+    setAnalysisTarget(value);
+    const corners = (formationProjects.find((project) => project.id === value) as { stageCorners?: StageCorner[] } | undefined)?.stageCorners;
+    if (corners?.length === 4) setCalibrationDraft(toVisibleCorners(corners));
+  }
 
   const moveCalibrationCorner = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!calibrationArmed || draggingCornerRef.current === null) return;
@@ -1035,13 +1071,19 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
       formationAbortRef.current = null;
       setFormationStatus("off");
     }
+    if (reanalyzing) {
+      const project = formationProjects.find((item) => item.id === analysisTarget);
+      cancelStageCalibration();
+      void startFormationAnalysis(corners, { projectId: project?.id, name: project?.name ?? (analysisName.trim() || nextProjectName()) });
+      return;
+    }
     setStageCorners(corners);
     saveStageCalibration(videoId, corners);
     cancelStageCalibration();
     void startFormationAnalysis(corners);
   };
 
-  const startFormationAnalysis = useCallback(async (analysisCorners = stageCorners) => {
+  const startFormationAnalysis = useCallback(async (analysisCorners = stageCorners, into?: { projectId?: string; name: string }) => {
     if (analysisCorners.length !== 4) {
       setFormationError(tr("Set all 4 floor corners first.", "ตั้งค่ามุมพื้นเวทีให้ครบ 4 จุดก่อน"));
       return;
@@ -1052,16 +1094,18 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     setFormationError(null);
     setFormationStage("downloading");
     setFormationStatus("loading");
+    setAnalysisInto(into?.name ?? null);
     try {
       let result: { status: string; stage?: string; reason?: string; saved?: boolean; formations?: FormationSnapshot[] };
       do {
-        const response = await fetch(`/api/youtube/formations?v=${encodeURIComponent(videoId)}`, {
+        const response = await fetch(`/api/youtube/formations?v=${encodeURIComponent(videoId)}${into ? "&into=project" : ""}`, {
           method: "POST", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ stageCorners: analysisCorners }),
         });
         result = await response.json();
         if (controller.signal.aborted) return;
+        if (response.status === 401) throw new Error(tr("Log in to analyze formations.", "เข้าสู่ระบบเพื่อวิเคราะห์ฟอร์เมชัน"));
         if (!response.ok && response.status !== 429) throw new Error(tr("Could not reach the video analysis service.", "ติดต่อระบบวิเคราะห์คลิปไม่ได้"));
         setFormationStage(result.stage ?? null);
         if (result.status === "processing" || result.status === "queued") setFormationStatus("running");
@@ -1096,6 +1140,17 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
         throw new Error(tr(message[0], message[1]));
       }
       const formations = result.formations ?? [];
+      if (into) {
+        // A re-analysis becomes the target project's formation; the project's own highlights stay.
+        if (!formations.length) throw new Error(tr("No formation was detected. Try marking the floor corners again.", "ไม่พบฟอร์เมชัน ลองมาร์กมุมพื้นเวทีอีกครั้ง"));
+        if (!onSaveFormationProject) throw new Error(tr("Log in to save projects.", "เข้าสู่ระบบเพื่อบันทึกโปรเจกต์"));
+        const id = onSaveFormationProject({ plan: seedFormationPlan(formations, duration, tr("Formation", "ฟอร์เมชัน")),
+          projectId: into.projectId, name: into.projectId ? undefined : into.name, stageCorners: analysisCorners,
+          time: getLiveVideoTime(), volume, duration });
+        setFormationProjectId(id);
+        setFormationStatus("ready");
+        return;
+      }
       if (result.saved && formations.length) cacheOriginalFormations(videoId, formations);
       setFormationTimeline(formations);
       setFormationStatus("ready");
@@ -1106,8 +1161,10 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
       setFormationStatus("error");
     } finally {
       if (formationAbortRef.current === controller) formationAbortRef.current = null;
+      setAnalysisInto(null);
     }
-  }, [stageCorners, videoId, language]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stageCorners, videoId, language, onSaveFormationProject, duration, volume]);
 
   useEffect(() => () => stopFormationAnalysis(), [stopFormationAnalysis]);
 
@@ -1208,7 +1265,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
         currentTime={time} language={language} draft={highlightDraft} setDraft={setHighlightDraft}
         projects={formationProjects} selectedProjectId={selectedFormationProject?.id}
         originalHighlights={originalHighlights} canEditOriginal={Boolean(onHighlightsChange)} canSaveProjects={Boolean(onSaveFormationProject)}
-        newProjectName={nextProjectName} onSaveTarget={saveHighlightTarget} />
+        newProjectName={nextProjectName} onSaveTarget={saveHighlightTarget} onRequireLogin={loginRequired ? onRequireLogin : undefined} />
     </section>
   );
 
@@ -1321,7 +1378,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
           setDraft={setHighlightDraft}
           projects={formationProjects} selectedProjectId={selectedFormationProject?.id}
         originalHighlights={originalHighlights} canEditOriginal={Boolean(onHighlightsChange)} canSaveProjects={Boolean(onSaveFormationProject)}
-        newProjectName={nextProjectName} onSaveTarget={saveHighlightTarget}
+        newProjectName={nextProjectName} onSaveTarget={saveHighlightTarget} onRequireLogin={loginRequired ? onRequireLogin : undefined}
         />}
 
         {/* ปกติแสดงเป็นแถวใต้จอ แต่ตอนเต็มจอจะไปอยู่ในเมนูจุดสามจุดแทน */}
@@ -1329,8 +1386,24 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
       </div>
   );
 
+  const analysisTargetProject = formationProjects.find((project) => project.id === analysisTarget);
   const floorCornerControls = calibrationArmed && <>
     <small className="yp-position-help">{tr("Drag points 1–4 to the floor corners, then confirm.", "ลากจุด 1–4 ไปยังมุมพื้นเวที แล้วกดยืนยัน")}</small>
+    {reanalyzing && <div className="yp-analysis-target">
+      <label className="yp-formation-field">{tr("Analyze into project", "วิเคราะห์ลงโปรเจกต์")}
+        <select value={analysisTarget} onChange={(event) => chooseAnalysisTarget(event.target.value)}>
+          <option value={NEW_PROJECT}>{tr("New project", "โปรเจกต์ใหม่")}</option>
+          {formationProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+      </label>
+      {!analysisTargetProject && <label className="yp-formation-field">{tr("Project name", "ชื่อโปรเจกต์")}
+        <input value={analysisName} maxLength={180} onChange={(event) => setAnalysisName(event.target.value)} />
+      </label>}
+      <small role="status" className={analysisTargetProject ? "yp-analysis-target__warning" : undefined}>{analysisTargetProject
+        ? tr(`Replaces the formation in “${analysisTargetProject.name}”. Its highlights stay. The Original does not change.`,
+          `จะแทนที่ฟอร์เมชันในโปรเจกต์ “${analysisTargetProject.name}” ไฮไลต์ของโปรเจกต์ยังอยู่ และ Original ไม่เปลี่ยน`)
+        : tr("The result is saved as a new project. The Original does not change.", "ผลวิเคราะห์จะถูกบันทึกเป็นโปรเจกต์ใหม่ Original ไม่เปลี่ยน")}</small>
+    </div>}
     <div className="yp-floor-corner-actions">
       <button type="button" className="yp-position-cancel" onClick={cancelStageCalibration}>{tr("Cancel", "ยกเลิก")}</button>
       <button type="button" className="yp-position-button" onClick={saveStageCalibrationDraft}>{tr("Confirm & analyze", "ยืนยันและวิเคราะห์")}</button>
@@ -1511,12 +1584,14 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                   <button type="button" onClick={(event) => {
                     event.currentTarget.closest("details")?.removeAttribute("open");
                     beginStageCalibration();
-                  }}>{tr("Mark 4 floor corners", "มาร์กมุมพื้น 4 จุด")}</button>
+                  }}>{tr("Re-analyze into a project (4 corners)", "วิเคราะห์ใหม่ลงโปรเจกต์ (มาร์ก 4 มุม)")}</button>
                 </details>}
-              {hasFormation && <button type="button" className="yp-formation-edit-icon" onClick={beginFormationEdit}
-                aria-label={selectedFormationProject ? tr(`Edit project “${selectedFormationProject.name}”`, `แก้ไขโปรเจกต์ “${selectedFormationProject.name}”`) : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข")}
-                title={selectedFormationProject ? tr("Edit formation", "แก้ไขฟอร์เมชัน") : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข")}
-                disabled={editingFormation || calibrationArmed || !onSaveFormationProject ||
+              {hasFormation && <button type="button" className="yp-formation-edit-icon" onClick={loginRequired ? onRequireLogin : beginFormationEdit}
+                aria-label={loginRequired ? tr("Log in to edit formations", "เข้าสู่ระบบเพื่อแก้ไขฟอร์เมชัน")
+                  : selectedFormationProject ? tr(`Edit project “${selectedFormationProject.name}”`, `แก้ไขโปรเจกต์ “${selectedFormationProject.name}”`) : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข")}
+                title={loginRequired ? tr("Log in to edit formations", "เข้าสู่ระบบเพื่อแก้ไขฟอร์เมชัน")
+                  : selectedFormationProject ? tr("Edit formation", "แก้ไขฟอร์เมชัน") : tr("Copy to My Projects to edit", "คัดลอกไป My Projects เพื่อแก้ไข")}
+                disabled={editingFormation || calibrationArmed || (!onSaveFormationProject && !loginRequired) ||
                   !(savedFormationPlan?.length ?? formationTimeline.length)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
               </button>}
@@ -1764,7 +1839,7 @@ const ORIGINAL_TARGET = "__original__";
  * แสดงชัดเจนว่ากำลังแก้ลงที่ไหน และล็อกการเปลี่ยนปลายทางเมื่อมีการแก้ที่ยังไม่บันทึก
  */
 function HighlightEditor({ highlights, duration, currentTime, language, draft, setDraft, projects, selectedProjectId,
-  originalHighlights, canEditOriginal, canSaveProjects, newProjectName, onSaveTarget }: {
+  originalHighlights, canEditOriginal, canSaveProjects, newProjectName, onSaveTarget, onRequireLogin }: {
   highlights: AutoSegment[];
   duration: number;
   currentTime: number;
@@ -1778,6 +1853,7 @@ function HighlightEditor({ highlights, duration, currentTime, language, draft, s
   canSaveProjects: boolean;
   newProjectName: () => string;
   onSaveTarget: (segments: AutoSegment[], target: HighlightTarget) => void;
+  onRequireLogin?: () => void;
 }) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => th ? thai : english;
@@ -1853,7 +1929,9 @@ function HighlightEditor({ highlights, duration, currentTime, language, draft, s
     <div className="yp-highlight-editor">
       {!draft ? (
         <>
-          <button type="button" onClick={beginEditing} disabled={!canEdit}>{editLabel}</button>
+          {onRequireLogin && !canEdit
+            ? <button type="button" onClick={onRequireLogin}>{tr("Log in to edit highlights", "เข้าสู่ระบบเพื่อแก้ไขไฮไลท์")}</button>
+            : <button type="button" onClick={beginEditing} disabled={!canEdit}>{editLabel}</button>}
           {saved && <small role="status">{tr("Highlights saved.", "บันทึกไฮไลท์แล้ว")}</small>}
         </>
       ) : (

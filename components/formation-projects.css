@@ -109,6 +109,7 @@
   overflow-wrap: anywhere;
 }
 .formation-projects__card > span:not(.formation-projects__stage) { color: var(--muted); font-size: 15px; }
+.formation-projects__guest { margin:0 0 12px; color:#555; line-height:1.5; }
 .formation-projects__random { justify-self:start; width:fit-content; padding:2px 8px; border-radius:999px; background:#111; color:#d7ff3f; font-size:.75rem; font-weight:700; }
 .formation-projects__stage {
   position: relative;

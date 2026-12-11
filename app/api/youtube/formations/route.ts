@@ -12,8 +12,13 @@ export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "คำขอไม่ถูกต้อง" }, { status: 403 });
   const videoId = req.nextUrl.searchParams.get("v") ?? "";
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return NextResponse.json({ error: "id คลิปไม่ถูกต้อง" }, { status: 400 });
-  const original = readOriginalFormation(videoId);
+  // into=project: วิเคราะห์ใหม่ลงโปรเจกต์ของผู้ใช้ (ไม่แตะ Original) ไม่ระบุ = การวิเคราะห์ที่จะเป็น Original ของคลิป
+  const intoProject = req.nextUrl.searchParams.get("into") === "project";
+  const original = intoProject ? null : readOriginalFormation(videoId);
   if (original) return NextResponse.json({ status: "ready", saved: true, ...original });
+  // ทั้งการสร้าง Original ครั้งแรกและการวิเคราะห์ลงโปรเจกต์ต้องล็อกอิน (มุมเวทีที่มาร์กกำหนดคุณภาพของผลที่ทุกคนใช้)
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ status: "failed", reason: "login-required", formations: [] }, { status: 401 });
   let body: { stageCorners?: Array<{ x: number; y: number }> };
   try {
     body = await req.json();
@@ -44,11 +49,16 @@ export async function POST(req: NextRequest) {
     const data = await response.json();
     if (!["queued", "processing", "ready", "failed"].includes(data.status)) throw new Error("Invalid formation job response");
     const formations = data.status === "ready" && Array.isArray(data.formations) ? data.formations : [];
+    if (intoProject) {
+      // The client stores the result in the user's project.
+      return NextResponse.json({ status: data.status, saved: false, engine: "formation-v18",
+        ...(data.stage ? { stage: data.stage } : {}),
+        ...(data.status === "failed" && reasons.has(data.reason) ? { reason: data.reason } : {}), formations });
+    }
     let saved: ReturnType<typeof saveFirstAutomaticFormation> = null;
     if (formations.length && !req.signal.aborted) {
       try {
-        const user = await currentUser();
-        saved = saveFirstAutomaticFormation.immediate(videoId, { formations, stageCorners: corners }, user?.id ?? null);
+        saved = saveFirstAutomaticFormation.immediate(videoId, { formations, stageCorners: corners }, user.id);
       } catch (error) {
         console.error("Could not save automatic formation", error);
       }

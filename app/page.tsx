@@ -261,7 +261,8 @@ export default function Page() {
     setRandomSource(next);
     try { window.localStorage.setItem(randomSourceKey(accountId), next); } catch { /* storage unavailable */ }
   }
-  const randomDanceProjectFor = (videoId: string) => randomSource === "projects" ? randomDanceProject(accountId, videoId) : undefined;
+  // Guests have no projects, so Random Dance always uses the Original for them.
+  const randomDanceProjectFor = (videoId: string) => randomSource === "projects" && account.user ? randomDanceProject(accountId, videoId) : undefined;
   function randomDanceHighlights(videoId: string) {
     const project = randomDanceProjectFor(videoId);
     return project?.highlights?.length ? project.highlights : readSavedHighlights(videoId);
@@ -286,7 +287,7 @@ export default function Page() {
   knownVideos.current = [...BUILT_IN_RECOMMENDED.flatMap((playlist) => playlist.items), ...pl.playlists.flatMap((playlist) => playlist.items),
     ...visits.entries.map((entry) => entry.video), ...(current ? [current] : [])];
   useEffect(() => {
-    if (!account.loaded) return;
+    if (!account.loaded || !account.user) return; // guests have no projects
     let cancelled = false;
     const migrate = (inSync: boolean) => {
       if (cancelled || !inSync) return; // ต้องเห็นโปรเจกต์ล่าสุดจากบัญชีก่อน ไม่งั้นอาจสร้างโปรเจกต์ซ้ำ
@@ -667,6 +668,7 @@ export default function Page() {
 
   function openFormationStudio(video: VideoItem, time = 0, volume = 80, origin: StudioEntry["origin"] = "projects", projectId?: string | null, copyFromCurrent = false) {
     if (!account.loaded) return;
+    if (!account.user) { goToLogin(); return; }
     const project: StudioEntry = { video, time, volume, origin, projectId: copyFromCurrent ? undefined : projectId ?? undefined,
       newProjectId: origin === "clip" && (copyFromCurrent || projectId == null) ? crypto.randomUUID() : undefined,
       startFromOriginal: copyFromCurrent && projectId === undefined,
@@ -719,7 +721,7 @@ export default function Page() {
   }, [isClipView, mode, source?.id, current?.id, analysisRevision]);
 
   const isPracticeCatalog = activeView === "practice" && (practiceSearchMode || !current);
-  const clipProjects = current && isClipView && account.loaded
+  const clipProjects = current && isClipView && account.user
     ? readProjects(accountId).filter((project) => project.video.id === current.id).sort((a, b) => b.updated - a.updated)
     : [];
 
@@ -848,6 +850,7 @@ export default function Page() {
         accountMenu={accountMenu}
         language={displayLanguage}
         owner={accountId}
+        onLogin={goToLogin}
         onNewProject={() => {
           focusPracticeSearch.current = true;
           navigate("practice");
@@ -973,7 +976,7 @@ export default function Page() {
           <div className="player-column"><YouTubePlayer
             language={displayLanguage}
             preferredProjectId={randomDanceSessionActive ? currentRandomProject?.id ?? "" : undefined}
-            onChooseRandomDanceProject={account.loaded ? (projectId) => {
+            onChooseRandomDanceProject={account.user ? (projectId) => {
               setRandomDanceProject(accountId, current.id, projectId);
               refreshProjects((revision) => revision + 1);
             } : undefined}
@@ -984,7 +987,8 @@ export default function Page() {
             }, time, volume, "clip", projectId, copyFromCurrent)}
             showAnalysisTools={!isTutorial || current.id === SIS_MIRROR_PRACTICE_ID || clipProjects.length > 0}
             formationProjects={clipProjects}
-            onSaveFormationProject={account.loaded ? (plan, time, volume, duration, projectId, name, highlights) => {
+            onRequireLogin={goToLogin}
+            onSaveFormationProject={account.user ? ({ plan, time, volume, duration, projectId, name, highlights, stageCorners }) => {
               const projects = readProjects(accountId);
               const existing = projects.find((project) => project.id === projectId && project.video.id === current.id);
               if (projectId && !existing) throw new Error("Project was deleted");
@@ -993,7 +997,7 @@ export default function Page() {
                 video: { ...current, durationSec: duration || current.durationSec },
                 owner: accountId, time, volume,
               };
-              storeProject({ ...project, plan, ...(highlights ? { highlights } : {}), updated: Date.now() });
+              storeProject({ ...project, plan, ...(highlights ? { highlights } : {}), ...(stageCorners ? { stageCorners } : {}), updated: Date.now() });
               refreshProjects((revision) => revision + 1);
               return project.id;
             } : undefined}
@@ -1056,7 +1060,7 @@ export default function Page() {
           <span className="eyebrow">{tr("THE NONSTOP DANCE FLOOR", "แดนซ์ฟลอร์เต้นไม่หยุด")}</span>
           <h1>{tr("RANDOM DANCE.", "เต้นแบบสุ่ม")}</h1>
           <p>{tr("Choose a playlist to start your random dance session.", "เลือกเพลย์ลิสต์เพื่อเริ่มเซสชันเต้นแบบสุ่ม")}</p>
-          <div className="random-source" role="group" aria-labelledby="random-source-label">
+          {hasAccount && <div className="random-source" role="group" aria-labelledby="random-source-label">
             <span id="random-source-label">{tr("Highlights & formations", "ไฮไลต์และฟอร์เมชัน")}</span>
             <div className="random-source__switch">
               <button type="button" aria-pressed={randomSource === "original"} onClick={() => changeRandomSource("original")}>Original</button>
@@ -1064,9 +1068,9 @@ export default function Page() {
             </div>
             <small>{randomSource === "original"
               ? tr("Uses each clip's Original highlights and formation.", "ใช้ไฮไลต์และฟอร์เมชัน Original ของแต่ละคลิป")
-              : tr("Uses the project you picked for each clip (set it in Practice › My Projects). Clips without one use Original.",
-                "ใช้โปรเจกต์ที่คุณเลือกไว้ให้แต่ละคลิป (ตั้งได้ที่ Practice › My Projects) คลิปที่ไม่ได้เลือกจะใช้ Original")}</small>
-          </div>
+              : tr("Uses the project you picked for each clip (set it in Practice › My Projects or in Studio). Clips without one use Original.",
+                "ใช้โปรเจกต์ที่คุณเลือกไว้ให้แต่ละคลิป (ตั้งได้ที่ Practice › My Projects หรือใน Studio) คลิปที่ไม่ได้เลือกจะใช้ Original")}</small>
+          </div>}
         </div>
         {hasAccount && <>
         <div className="random-section-heading">

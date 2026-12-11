@@ -19,6 +19,8 @@ export interface ConfirmedFormationProject extends FormationProject {
   plan: FormationSection[];
   /** ไฮไลต์ของโปรเจกต์ (ไม่มี = ใช้ไฮไลต์ Original ของคลิป) */
   highlights?: AutoSegment[];
+  /** มุมพื้นเวที 4 จุดที่ใช้วิเคราะห์ฟอร์เมชันลงโปรเจกต์นี้ (ใช้ตั้งต้นเมื่อวิเคราะห์ซ้ำ) */
+  stageCorners?: { x: number; y: number }[];
   /** โปรเจกต์ที่ผู้ใช้เลือกให้ Random Dance ใช้กับคลิปนี้ (มีได้หนึ่งโปรเจกต์ต่อคลิป) */
   randomDance?: boolean;
 }
@@ -178,10 +180,12 @@ export function useProjectsRevision() {
   return revision;
 }
 
-export default function FormationProjects({ language, owner, onNewProject, onOpen, accountMenu }: {
+export default function FormationProjects({ language, owner, onNewProject, onOpen, accountMenu, onLogin }: {
   language: string;
   owner: number | null;
   onNewProject: () => void;
+  /** Guests: projects need an account. */
+  onLogin?: () => void;
   accountMenu: ReactNode;
   onOpen: (video: VideoItem, time?: number, volume?: number, projectId?: string) => void;
 }) {
@@ -230,6 +234,11 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
       <h1 id="formation-projects-title">{tr("My Projects", "โปรเจกต์ของฉัน")}</h1>
       {accountMenu}
     </div>
+    {owner === null && onLogin ? <>
+      <p className="formation-projects__guest">{tr("Log in to create, edit and save projects. You can still watch and practice without an account.",
+        "เข้าสู่ระบบเพื่อสร้าง แก้ไข และบันทึกโปรเจกต์ ยังดูและฝึกเต้นได้โดยไม่ต้องมีบัญชี")}</p>
+      <button className="formation-projects__new" type="button" onClick={onLogin}>{tr("Log in", "เข้าสู่ระบบ")}</button>
+    </> : <>
     <button className="formation-projects__new" type="button" onClick={onNewProject}>
       {tr("+ New Project", "+ โปรเจกต์ใหม่")}
     </button>
@@ -283,6 +292,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
       aria-controls="formation-projects-grid" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>
       {showAll ? tr("Show fewer", "แสดงน้อยลง") : tr("Show more", "เพิ่มเติม")}
     </button>}
+    </>}
     <dialog ref={dialogRef} className="formation-projects__dialog" aria-labelledby="project-action-title"
       onClose={() => setActionId(null)}>
       {selected && <>

@@ -43,6 +43,9 @@ export function cleanProjects(value: unknown[], userId: number) {
     const cleaned = cleanData("formations", { formations: [], plan: entry.plan }) as { plan?: unknown[] } | null;
     if (!video || !cleaned?.plan) { rejected++; continue; }
     // ไฮไลต์ของโปรเจกต์ (ถ้ามี) ตรวจแบบเดียวกับไฮไลต์ของคลิป รูปแบบผิดจะไม่เก็บไฮไลต์ แต่ยังเก็บโปรเจกต์
+    const corners = Array.isArray(entry.stageCorners) && entry.stageCorners.length === 4 &&
+      entry.stageCorners.every((point: { x?: unknown; y?: unknown }) => num(point?.x, 0, 1) && num(point?.y, 0, 1))
+      ? (entry.stageCorners as { x: number; y: number }[]).map(({ x, y }) => ({ x, y })) : null;
     const highlights = entry.highlights === undefined ? null
       : (cleanData("highlights", { segments: entry.highlights }) as { segments?: unknown[] } | null)?.segments ?? null;
     out.push({
@@ -55,6 +58,7 @@ export function cleanProjects(value: unknown[], userId: number) {
       updated: entry.updated,
       plan: cleaned.plan,
       ...(highlights ? { highlights } : {}),
+      ...(corners ? { stageCorners: corners } : {}),
       ...(entry.randomDance === true ? { randomDance: true } : {}),
     });
     seen.add(id);

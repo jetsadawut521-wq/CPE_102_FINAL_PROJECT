@@ -1021,6 +1021,10 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
   padding-inline:10px;
 }
 .muverse-app .yp-formation-editor .yp-formation-edit-target { color:#555; line-height:1.4; }
+.yp-analysis-target { display:grid; gap:8px; margin:6px 0; }
+.muverse-app .yp-analysis-target .yp-formation-field { display:grid; grid-template-columns:clamp(5.75rem, 39%, 8.75rem) minmax(0, 1fr); gap:8px; font-size:.875rem; align-items:center; }
+.yp-analysis-target small { color:#555; line-height:1.4; }
+.yp-analysis-target .yp-analysis-target__warning { color:#9a3412; }
 .muverse-app .yp-formation-field select {
   box-sizing:border-box;
   width:100%;

@@ -3,7 +3,7 @@
 // ค่ากลาง: BPM จากผลวิเคราะห์ครั้งแรกของคลิป (readMainMetronome) ใช้ร่วมกันทุกคน
 // ค่าส่วนตัว: BPM ที่ปรับเอง (null = ใช้ BPM กลาง) + ตำแหน่งจังหวะที่ 1 ของผู้ใช้คนนั้น
 //   - ล็อกอิน: เก็บกับบัญชี (/api/me/metronome) และสำเนาในเบราว์เซอร์แยกตามบัญชี ใช้ทั้งโหมด Original และ My Projects
-//   - ผู้เยี่ยมชม: เก็บในเบราว์เซอร์แบบเดิม
+//   - ผู้เยี่ยมชม: ปรับได้ระหว่างใช้งาน แต่ไม่บันทึก (ค่าที่บันทึกได้มีแค่ค่ากลางจากการวิเคราะห์ครั้งแรก)
 //   - ค่าที่เคยเก็บในเบราว์เซอร์ก่อนแยกบัญชี จะถูกย้ายขึ้นบัญชีแรกที่ล็อกอินในเบราว์เซอร์นี้ (ไม่ลบของเดิม)
 import { analysisUserId, canReadLegacy } from "@/lib/analysis-storage";
 
@@ -37,7 +37,7 @@ function readLegacy(videoId: string) {
 export function readPersonalTempo(videoId: string): PersonalTempo | null {
   const userId = analysisUserId();
   try {
-    if (userId === null) return readLegacy(videoId);
+    if (userId === null) return null;
     // An account entry, even a cleared one ("null"), wins over the old shared browser value.
     const own = window.localStorage.getItem(userKey(userId, videoId));
     if (own !== null) return parse(own);
@@ -72,11 +72,8 @@ export async function fetchPersonalTempo(videoId: string): Promise<PersonalTempo
 
 export function savePersonalTempo(videoId: string, tempo: PersonalTempo) {
   const userId = analysisUserId();
-  try {
-    if (userId === null) window.localStorage.setItem(legacyKey(videoId), JSON.stringify({ ...tempo, custom: true }));
-    else window.localStorage.setItem(userKey(userId, videoId), JSON.stringify(tempo));
-  } catch { /* storage unavailable */ }
-  if (userId === null) return;
+  if (userId === null) return; // guests: session only
+  try { window.localStorage.setItem(userKey(userId, videoId), JSON.stringify(tempo)); } catch { /* storage unavailable */ }
   const key = `${userId}:${videoId}`;
   window.clearTimeout(timers.get(key));
   timers.set(key, window.setTimeout(() => {
@@ -94,11 +91,8 @@ export function savePersonalTempo(videoId: string, tempo: PersonalTempo) {
 /** กลับไปใช้ค่ากลาง (เช่น หลังกดวิเคราะห์จังหวะใหม่) */
 export function clearPersonalTempo(videoId: string) {
   const userId = analysisUserId();
-  try {
-    if (userId === null) window.localStorage.removeItem(legacyKey(videoId));
-    else window.localStorage.setItem(userKey(userId, videoId), "null");
-  } catch { /* storage unavailable */ }
   if (userId === null) return;
+  try { window.localStorage.setItem(userKey(userId, videoId), "null"); } catch { /* storage unavailable */ }
   window.clearTimeout(timers.get(`${userId}:${videoId}`));
   void fetch(`/api/me/metronome/${videoId}`, { method: "DELETE" }).catch(() => {});
 }
