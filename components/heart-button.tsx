@@ -9,10 +9,12 @@ interface Props {
   liked: boolean;
   onClick: () => void;
   size?: number;
+  language?: string;
 }
 
-export default function HeartButton({ liked, onClick, size = 22 }: Props) {
-  const label = liked ? "เอาออกจากถูกใจ" : "กดถูกใจ";
+export default function HeartButton({ liked, onClick, size = 22, language = "English" }: Props) {
+  const th = language === "ไทย";
+  const label = liked ? (th ? "เอาออกจากถูกใจ" : "Remove from liked") : (th ? "กดถูกใจ" : "Like");
   return (
     <button
       type="button"

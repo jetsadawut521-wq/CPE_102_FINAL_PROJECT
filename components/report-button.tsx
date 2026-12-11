@@ -46,7 +46,7 @@ export default function ReportButton({ videoId, language = "English", compact = 
         body: JSON.stringify({ videoId, reason, note }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? tr("Could not send the report.", "ส่งรายงานไม่สำเร็จ"));
+      if (!res.ok) throw new Error(tr("Could not send the report.", data.error ?? "ส่งรายงานไม่สำเร็จ"));
       setMessage({
         text: res.status === 201 ? tr("Report sent. Thank you!", "ส่งรายงานแล้ว ขอบคุณครับ") : tr("You already reported this. An admin will check it.", "คุณรายงานเรื่องนี้ไว้แล้ว รอ admin ตรวจสอบ"),
         ok: true,

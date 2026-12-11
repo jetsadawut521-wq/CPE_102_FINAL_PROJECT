@@ -102,7 +102,7 @@ async function fileToCover(file: File): Promise<string> {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("อ่านไฟล์รูปไม่สำเร็จ"));
+      el.onerror = () => reject(new Error("read"));
       el.src = url;
     });
     const SIZE = 320;
@@ -111,7 +111,7 @@ async function fileToCover(file: File): Promise<string> {
     canvas.width = SIZE;
     canvas.height = SIZE;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("เบราว์เซอร์นี้ย่อรูปไม่ได้");
+    if (!ctx) throw new Error("resize");
     ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, SIZE, SIZE);
     return canvas.toDataURL("image/jpeg", 0.82);
   } finally {
@@ -174,6 +174,7 @@ export default function PlaylistPanel({
   }, [onDetailOpenChange]);
 
   const detail = open ? selected : null;
+  const [coverError, setCoverError] = useState<string | null>(null);
   const isLiked = isLikedId(detail?.id);
 
   async function handleCoverFile(file: File | undefined) {
@@ -181,7 +182,10 @@ export default function PlaylistPanel({
     try {
       onSetCover(detail.id, await fileToCover(file));
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : "ตั้งปกไม่สำเร็จ");
+      const code = err instanceof Error ? err.message : "";
+      setCoverError(code === "read" ? (th ? "อ่านไฟล์รูปไม่สำเร็จ" : "Could not read the image file.")
+        : code === "resize" ? (th ? "เบราว์เซอร์นี้ย่อรูปไม่ได้" : "This browser cannot resize the image.")
+          : (th ? "ตั้งปกไม่สำเร็จ" : "Could not set the cover."));
     }
   }
 
@@ -235,6 +239,7 @@ export default function PlaylistPanel({
     const totalSec = detail.items.reduce((sum, v) => sum + v.durationSec, 0);
     return (
       <section className="pl-playlist-detail">
+        {coverError && <p className="pl-cover-error" role="alert">{coverError} <button type="button" onClick={() => setCoverError(null)}>{th ? "ปิด" : "Close"}</button></p>}
         <button
           type="button"
           className="pl-back"

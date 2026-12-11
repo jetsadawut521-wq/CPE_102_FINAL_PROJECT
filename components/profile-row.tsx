@@ -69,11 +69,12 @@ export default function ProfileRow({
         body: JSON.stringify({ displayName: name, avatar }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "ไม่สำเร็จ");
+      // Server messages are Thai; English mode shows its own text.
+      if (!res.ok) throw new Error(tr("Could not save the profile.", data.error ?? "บันทึกโปรไฟล์ไม่สำเร็จ"));
       onSaved({ displayName: data.displayName ?? null, avatar: data.avatar ?? null });
       setOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "ไม่สำเร็จ");
+      setError(err instanceof Error ? err.message : tr("Could not save the profile.", "บันทึกโปรไฟล์ไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }

@@ -1895,3 +1895,11 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 .propose-original__actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .muverse-app .propose-original__actions button, .propose-original__actions button { min-height:48px; border-radius:999px!important; font-weight:700; }
 .muverse-app .propose-original__actions .propose-original__primary, .propose-original__actions .propose-original__primary { background:var(--lime)!important; border-color:var(--lime)!important; color:#111; }
+
+/* In-page notice (replaces browser alert popups) */
+.app-notice { position:fixed; left:50%; bottom:112px; z-index:60; transform:translateX(-50%); display:flex; align-items:center; gap:12px;
+  width:min(560px, calc(100vw - 28px)); box-sizing:border-box; padding:12px 14px 12px 18px; border-radius:16px; background:#171717; color:#fff;
+  box-shadow:0 12px 32px #0004; font-size:15px; line-height:1.4; }
+.app-notice span { flex:1; }
+.muverse-app .app-notice button, .app-notice button { flex:none; width:36px; height:36px; min-height:0; padding:0; border:0!important; border-radius:999px!important;
+  background:#ffffff1f!important; color:#fff; font-size:20px; line-height:1; }

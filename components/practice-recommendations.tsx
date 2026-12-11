@@ -76,7 +76,7 @@ export default function PracticeRecommendations({ current, candidates, language,
           <strong className="youtube-origin" title={video.title}>{video.title}</strong>
           <small className="youtube-origin">{video.channel}</small>
         </div>
-        {onToggleLike && <HeartButton liked={likedIds.has(video.id)} onClick={() => onToggleLike(video)} size={23} />}
+        {onToggleLike && <HeartButton liked={likedIds.has(video.id)} onClick={() => onToggleLike(video)} size={23} language={language} />}
       </article>)}
     </div>;
   }

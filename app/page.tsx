@@ -75,33 +75,33 @@ interface ShuffleSession {
 }
 
 // ข้อความบอกผู้ใช้ว่าทำไมคลิปนี้ไม่มีท่อนฮุคให้ (เพื่อให้รู้ว่าระบบทำงานแล้ว ไม่ใช่พัง)
-const NO_HIGHLIGHT_REASON: Record<string, string> = {
-  tutorial: "ไม่แสดงท่อนฮุค: เป็นคลิปสอนเต้น (ฟีเจอร์นี้ใช้กับคลิปเต้นตาม)",
-  aerobic: "ไม่แสดงท่อนฮุค: เป็นคลิปแอโรบิก/ออกกำลังกาย",
-  "not-dance-along": "ไม่แสดงท่อนฮุค: ระบบไม่เห็นว่าเป็นคลิปเต้นตาม",
-  duration: "ไม่แสดงท่อนฮุค: ยังไม่ทราบความยาวคลิป (อาจเป็นไลฟ์)",
-  "not-found": "ไม่แสดงท่อนฮุค: ไม่พบข้อมูลคลิปจาก YouTube",
-  "no-lyrics": "ยังไม่พบข้อมูลที่ใช้ตรวจจับท่อนฮุคอัตโนมัติของคลิปนี้",
-  "untimed-lyrics": "พบเนื้อเพลงแล้ว แต่ไม่มีเวลาประกอบแต่ละบรรทัด จึงยังระบุช่วงฮุคอัตโนมัติไม่ได้",
-  "alignment-required": "ยังไม่แสดงท่อนฮุค: ระบบยืนยันตำแหน่งเพลงในคลิปนี้ไม่ได้",
-  "duration-mismatch": "ไม่แสดงท่อนฮุค: เพลงที่พบมีความยาวไม่ตรงกับคลิป (คลิปอาจมีอินโทรหรือตัดต่อ) จึงไม่เดาตำแหน่ง",
-  "fast-no-repeat": "โหมดเร็วไม่พบช่วงเสียงซ้ำที่มีหลักฐานเพียงพอ จึงยังไม่เสนอท่อนฮุค",
-  "no-chorus": "ไม่แสดงท่อนฮุค: ไม่พบท่อนที่เนื้อเพลงวนซ้ำ",
-  default: "ยังไม่พบท่อนฮุคอัตโนมัติของคลิปนี้",
+const NO_HIGHLIGHT_REASON: Record<string, [string, string]> = {
+  tutorial: ["No hook shown: this is a tutorial clip (this feature is for dance-along clips).", "ไม่แสดงท่อนฮุค: เป็นคลิปสอนเต้น (ฟีเจอร์นี้ใช้กับคลิปเต้นตาม)"],
+  aerobic: ["No hook shown: this is an aerobics / workout clip.", "ไม่แสดงท่อนฮุค: เป็นคลิปแอโรบิก/ออกกำลังกาย"],
+  "not-dance-along": ["No hook shown: this does not look like a dance-along clip.", "ไม่แสดงท่อนฮุค: ระบบไม่เห็นว่าเป็นคลิปเต้นตาม"],
+  duration: ["No hook shown: the clip length is unknown (it may be a live stream).", "ไม่แสดงท่อนฮุค: ยังไม่ทราบความยาวคลิป (อาจเป็นไลฟ์)"],
+  "not-found": ["No hook shown: YouTube returned no data for this clip.", "ไม่แสดงท่อนฮุค: ไม่พบข้อมูลคลิปจาก YouTube"],
+  "no-lyrics": ["No data was found to detect this clip's hook automatically yet.", "ยังไม่พบข้อมูลที่ใช้ตรวจจับท่อนฮุคอัตโนมัติของคลิปนี้"],
+  "untimed-lyrics": ["Lyrics were found but without line timings, so the hook cannot be placed automatically yet.", "พบเนื้อเพลงแล้ว แต่ไม่มีเวลาประกอบแต่ละบรรทัด จึงยังระบุช่วงฮุคอัตโนมัติไม่ได้"],
+  "alignment-required": ["No hook shown yet: the song's position in this clip could not be confirmed.", "ยังไม่แสดงท่อนฮุค: ระบบยืนยันตำแหน่งเพลงในคลิปนี้ไม่ได้"],
+  "duration-mismatch": ["No hook shown: the song length does not match the clip (it may have an intro or edits), so no position is guessed.", "ไม่แสดงท่อนฮุค: เพลงที่พบมีความยาวไม่ตรงกับคลิป (คลิปอาจมีอินโทรหรือตัดต่อ) จึงไม่เดาตำแหน่ง"],
+  "fast-no-repeat": ["Fast mode found no repeated section with enough evidence, so no hook is suggested yet.", "โหมดเร็วไม่พบช่วงเสียงซ้ำที่มีหลักฐานเพียงพอ จึงยังไม่เสนอท่อนฮุค"],
+  "no-chorus": ["No hook shown: no repeated lyric section was found.", "ไม่แสดงท่อนฮุค: ไม่พบท่อนที่เนื้อเพลงวนซ้ำ"],
+  default: ["No automatic hook was found for this clip yet.", "ยังไม่พบท่อนฮุคอัตโนมัติของคลิปนี้"],
 };
 
-const AUDIO_FAILURE_REASON: Record<string, string> = {
-  "worker-unreachable": "ติดต่อบริการวิเคราะห์เสียงไม่ได้ กรุณาตรวจว่าตัววิเคราะห์ใน Ubuntu ยังเปิดอยู่",
-  "worker-configuration": "การตั้งค่าบริการวิเคราะห์เสียงไม่ถูกต้อง",
-  "worker-auth": "บริการวิเคราะห์เสียงปฏิเสธการเชื่อมต่อ กรุณาตรวจการตั้งค่า",
-  "download-timeout": "ดึงเสียงจาก YouTube ไม่ทันเวลา กรุณาลองคลิปนี้อีกครั้ง",
-  "download-failed": "YouTube ไม่สามารถส่งไฟล์เสียงของคลิปนี้ให้ตัววิเคราะห์ได้",
-  "download-rejected": "ไฟล์เสียงของคลิปนี้ไม่ผ่านเงื่อนไขการดาวน์โหลด",
-  "decode-failed": "อ่านรูปแบบไฟล์เสียงของคลิปนี้ไม่สำเร็จ",
-  "decode-timeout": "การอ่านไฟล์เสียงใช้เวลานานเกินไป",
-  "dependency-missing": "ตัววิเคราะห์ขาดแพ็กเกจที่จำเป็น กรุณาดูข้อความใน Ubuntu",
-  "tool-missing": "ตัววิเคราะห์หาเครื่องมืออ่านเสียงไม่พบ กรุณาดูข้อความใน Ubuntu",
-  "analysis-failed": "ตัววิเคราะห์เกิดข้อผิดพลาดหลังรับเสียง กรุณาส่งข้อความผิดพลาดจาก Ubuntu",
+const AUDIO_FAILURE_REASON: Record<string, [string, string]> = {
+  "worker-unreachable": ["Could not reach the audio analysis service. Check that the analyzer in Ubuntu is still running.", "ติดต่อบริการวิเคราะห์เสียงไม่ได้ กรุณาตรวจว่าตัววิเคราะห์ใน Ubuntu ยังเปิดอยู่"],
+  "worker-configuration": ["The audio analysis service is not configured correctly.", "การตั้งค่าบริการวิเคราะห์เสียงไม่ถูกต้อง"],
+  "worker-auth": ["The audio analysis service refused the connection. Check the settings.", "บริการวิเคราะห์เสียงปฏิเสธการเชื่อมต่อ กรุณาตรวจการตั้งค่า"],
+  "download-timeout": ["Getting the audio from YouTube timed out. Try this clip again.", "ดึงเสียงจาก YouTube ไม่ทันเวลา กรุณาลองคลิปนี้อีกครั้ง"],
+  "download-failed": ["YouTube could not provide this clip's audio to the analyzer.", "YouTube ไม่สามารถส่งไฟล์เสียงของคลิปนี้ให้ตัววิเคราะห์ได้"],
+  "download-rejected": ["This clip's audio does not meet the download conditions.", "ไฟล์เสียงของคลิปนี้ไม่ผ่านเงื่อนไขการดาวน์โหลด"],
+  "decode-failed": ["Could not read this clip's audio format.", "อ่านรูปแบบไฟล์เสียงของคลิปนี้ไม่สำเร็จ"],
+  "decode-timeout": ["Reading the audio file took too long.", "การอ่านไฟล์เสียงใช้เวลานานเกินไป"],
+  "dependency-missing": ["The analyzer is missing a required package. See the messages in Ubuntu.", "ตัววิเคราะห์ขาดแพ็กเกจที่จำเป็น กรุณาดูข้อความใน Ubuntu"],
+  "tool-missing": ["The analyzer could not find its audio tool. See the messages in Ubuntu.", "ตัววิเคราะห์หาเครื่องมืออ่านเสียงไม่พบ กรุณาดูข้อความใน Ubuntu"],
+  "analysis-failed": ["The analyzer failed after receiving the audio. Please share the error from Ubuntu.", "ตัววิเคราะห์เกิดข้อผิดพลาดหลังรับเสียง กรุณาส่งข้อความผิดพลาดจาก Ubuntu"],
 };
 
 type AppView = NavIconName;
@@ -208,6 +208,7 @@ export default function Page() {
   const [mode, setMode] = useState<PlayMode>("sequential");
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [, refreshProjects] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const [proposingProject, setProposingProject] = useState<ReturnType<typeof readProjects>[number] | null>(null);
   useProjectsRevision();
   const [focusSerial, setFocusSerial] = useState(0);
@@ -601,7 +602,7 @@ export default function Page() {
     if (mode === "random-dance") {
       const eligible = items.filter((video) => isRandomDanceReady(video.id));
       if (!eligible.length) {
-        window.alert("ยังไม่มีคลิปที่บันทึกผลไฮไลท์และฟอร์เมชันครบทั้งสองอย่าง");
+        setNotice(tr("No clips have both highlights and a formation yet.", "ยังไม่มีคลิปที่บันทึกผลไฮไลท์และฟอร์เมชันครบทั้งสองอย่าง"));
         return;
       }
       const first = eligible[Math.floor(Math.random() * eligible.length)];
@@ -617,7 +618,7 @@ export default function Page() {
     const eligible = playlist.items.filter((video) =>
       isRandomDanceReady(video.id));
     if (!eligible.length) {
-      window.alert("เพลย์ลิสต์นี้ยังไม่มีคลิปที่บันทึกผลไฮไลท์และฟอร์เมชันครบ");
+      setNotice(tr("This playlist has no clips with both highlights and a formation yet.", "เพลย์ลิสต์นี้ยังไม่มีคลิปที่บันทึกผลไฮไลท์และฟอร์เมชันครบ"));
       return;
     }
     const first = eligible[Math.floor(Math.random() * eligible.length)];
@@ -821,7 +822,7 @@ export default function Page() {
           {languageOpen && <div className="settings-language-options"><button type="button" lang="en" onClick={() => selectLanguage("English")}>English {displayLanguage === "English" && <span>✓</span>}</button><button type="button" lang="th" onClick={() => selectLanguage("ไทย")}>ไทย {displayLanguage === "ไทย" && <span>✓</span>}</button></div>}
         </div>
         {account.user && <ProfileRow user={account.user} tr={tr} onSaved={account.updateProfile} />}
-        {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); window.location.href = "/admin/reports"; }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Reports (admin)", "รายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
+        {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); window.location.href = "/admin/reports"; }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Originals & reports (admin)", "Original และรายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
         <button className="settings-login" type="button" onClick={() => { setSettingsOpen(false); setLanguageOpen(false); if (account.user) account.logout(); else goToLogin(); }}>{account.user ? tr("Log out", "ออกจากระบบ") : tr("Log in", "เข้าสู่ระบบ")}</button>
       </section>}
     </div>
@@ -930,7 +931,7 @@ export default function Page() {
                 <i aria-hidden="true">▶</i>
               </button>
               <div className="repeat-card-meta"><strong className="youtube-origin" title={video.title}>{video.title}</strong><small><span className="youtube-origin">{video.channel || "Dance video"}</span> · {playCount} {playCount === 1 ? tr("play", "ครั้ง") : tr("plays", "ครั้ง")}</small></div>
-              <HeartButton liked={pl.likedIds.has(video.id)} onClick={() => pl.toggleLike(video)} size={23} />
+              <HeartButton liked={pl.likedIds.has(video.id)} onClick={() => pl.toggleLike(video)} size={23} language={displayLanguage} />
             </article>)}
           </div>
         </section>
@@ -970,7 +971,7 @@ export default function Page() {
               <i aria-hidden="true">▶</i>
             </button>
             <div className="repeat-card-meta"><strong className="youtube-origin" title={video.title}>{video.title}</strong><small className="youtube-origin">{video.channel || "Dance video"}</small></div>
-            {hasAccount && <HeartButton liked={pl.likedIds.has(video.id)} onClick={() => pl.toggleLike(video)} size={23} />}
+            {hasAccount && <HeartButton liked={pl.likedIds.has(video.id)} onClick={() => pl.toggleLike(video)} size={23} language={displayLanguage} />}
           </article>)}
         </div> : <p className="discover-empty">{tr("Search for a dance clip above and it will be ready to play here.", "ค้นหาคลิปเต้นด้านบน แล้วคลิปจะแสดงที่นี่")}</p>}
       </section>
@@ -1018,16 +1019,16 @@ export default function Page() {
             onHighlightsChange={account.user?.isAdmin ? auto.saveEdits : undefined}
             videoFooter={source ? (
               <div className="video-footer-actions">
-                  <button type="button" onClick={() => step(-1, false)}>⏮ ก่อนหน้า</button>
-                  <button type="button" onClick={() => step(1, false)}>ถัดไป ⏭</button>
-                  <small className="video-source-note">กำลังเล่นจาก “{source.name}”</small>
+                  <button type="button" onClick={() => step(-1, false)}>⏮ {tr("Previous", "ก่อนหน้า")}</button>
+                  <button type="button" onClick={() => step(1, false)}>{tr("Next", "ถัดไป")} ⏭</button>
+                  <small className="video-source-note">{tr(`Playing from “${source.name}”`, `กำลังเล่นจาก “${source.name}”`)}</small>
                   <span className={"play-mode-pill " + (mode === "random-dance" ? "is-random" : "")}>{mode === "random-dance" ? tr("RANDOM DANCE", "สุ่มเต้น") : th ? ({ sequential: "วนซ้ำแบบเรียง", shuffle: "วนซ้ำแบบสุ่ม", single: "วนซ้ำคลิปเดียว" } as const)[mode] : ({ sequential: "Repeat in order", shuffle: "Shuffle repeat", single: "Repeat one" } as const)[mode]}</span>
               </div>
             ) : undefined}
             videoInfo={<VideoInfo videoId={current.id} fallbackTitle={current.title} fallbackChannel={current.channel} language={displayLanguage}
               actions={<div className="video-info-feedback-actions">
                 {hasAccount && <>
-                  <HeartButton liked={pl.likedIds.has(current.id)} onClick={() => pl.toggleLike(current)} />
+                  <HeartButton liked={pl.likedIds.has(current.id)} onClick={() => pl.toggleLike(current)} language={displayLanguage} />
                   <button type="button" className="video-info-action-button" onClick={() => addToPlaylist(current)} aria-label={tr("Add to playlist", "เพิ่มเข้าเพลย์ลิสต์")} title={tr("Add to playlist", "เพิ่มเข้าเพลย์ลิสต์")}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13M4 10h13M4 15h8M19 14v7m-3.5-3.5h7" /></svg>
                   </button>
@@ -1038,18 +1039,18 @@ export default function Page() {
           /></div>
           </div>
           {!isTutorial && <>
-          {auto.status === "loading" && <p className="highlight-processing" role="status"><span className="status-pulse" /> กำลังประมวลผลเพื่อแสดงไฮไลท์อัตโนมัติ…</p>}
-          {["queued", "busy"].includes(auto.audioStatus ?? "") && <p><small>กำลังรอคิววิเคราะห์เสียง สามารถเล่นคลิปต่อได้…</small></p>}
-          {auto.audioStatus === "downloading" && <p><small>กำลังเตรียมเสียงของคลิปนี้…</small></p>}
-          {auto.audioStatus === "decoding" && <p><small>กำลังอ่านไฟล์เสียงของคลิปนี้…</small></p>}
-          {auto.audioStatus === "separating" && <p><small>กำลังแยกเสียงร้องและเครื่องดนตรี ขั้นตอนนี้ใช้ CPU มาก…</small></p>}
-          {auto.audioStatus === "features" && <p><small>กำลังเตรียมข้อมูลเสียงสำหรับวิเคราะห์…</small></p>}
-          {auto.audioStatus === "loading-model" && <p><small>กำลังโหลดโมเดลวิเคราะห์เสียง…</small></p>}
-          {auto.audioStatus === "analyzing" && <p><small>กำลังวิเคราะห์เสียงของคลิปนี้ สามารถเล่นคลิปต่อได้…</small></p>}
-          {auto.audioStatus === "timeout" && <p><small>วิเคราะห์เสียงใช้เวลานานเกินไป{auto.audioStage === "separating" ? "ในขั้นแยกเสียง" : ""} หยุดรอแล้วและใช้ข้อมูลไฮไลท์จากระบบเดิม</small></p>}
-          {auto.audioStatus === "failed" && <p><small>{AUDIO_FAILURE_REASON[auto.audioFailure ?? ""] ?? "วิเคราะห์เสียงของคลิปนี้ไม่ได้"} · ใช้ข้อมูลไฮไลท์จากระบบเดิม</small></p>}
-          {auto.status === "none" && !["failed", "timeout"].includes(auto.audioStatus ?? "") && <small>{NO_HIGHLIGHT_REASON[auto.reason ?? ""] ?? NO_HIGHLIGHT_REASON.default}</small>}
-          {auto.status === "error" && <small>วิเคราะห์ท่อนฮุคไม่สำเร็จ: {auto.reason}</small>}
+          {auto.status === "loading" && <p className="highlight-processing" role="status"><span className="status-pulse" /> {tr("Finding automatic highlights…", "กำลังประมวลผลเพื่อแสดงไฮไลท์อัตโนมัติ…")}</p>}
+          {["queued", "busy"].includes(auto.audioStatus ?? "") && <p><small>{tr("Waiting in the audio analysis queue. You can keep playing…", "กำลังรอคิววิเคราะห์เสียง สามารถเล่นคลิปต่อได้…")}</small></p>}
+          {auto.audioStatus === "downloading" && <p><small>{tr("Preparing this clip's audio…", "กำลังเตรียมเสียงของคลิปนี้…")}</small></p>}
+          {auto.audioStatus === "decoding" && <p><small>{tr("Reading this clip's audio…", "กำลังอ่านไฟล์เสียงของคลิปนี้…")}</small></p>}
+          {auto.audioStatus === "separating" && <p><small>{tr("Separating vocals and instruments. This step uses a lot of CPU…", "กำลังแยกเสียงร้องและเครื่องดนตรี ขั้นตอนนี้ใช้ CPU มาก…")}</small></p>}
+          {auto.audioStatus === "features" && <p><small>{tr("Preparing audio features for analysis…", "กำลังเตรียมข้อมูลเสียงสำหรับวิเคราะห์…")}</small></p>}
+          {auto.audioStatus === "loading-model" && <p><small>{tr("Loading the audio analysis model…", "กำลังโหลดโมเดลวิเคราะห์เสียง…")}</small></p>}
+          {auto.audioStatus === "analyzing" && <p><small>{tr("Analyzing this clip's audio. You can keep playing…", "กำลังวิเคราะห์เสียงของคลิปนี้ สามารถเล่นคลิปต่อได้…")}</small></p>}
+          {auto.audioStatus === "timeout" && <p><small>{auto.audioStage === "separating" ? tr("Audio analysis took too long while separating vocals. Stopped waiting and used the earlier highlight data.", "วิเคราะห์เสียงใช้เวลานานเกินไปในขั้นแยกเสียง หยุดรอแล้วและใช้ข้อมูลไฮไลท์จากระบบเดิม") : tr("Audio analysis took too long. Stopped waiting and used the earlier highlight data.", "วิเคราะห์เสียงใช้เวลานานเกินไป หยุดรอแล้วและใช้ข้อมูลไฮไลท์จากระบบเดิม")}</small></p>}
+          {auto.audioStatus === "failed" && <p><small>{(([en, thai]) => tr(en, thai))(AUDIO_FAILURE_REASON[auto.audioFailure ?? ""] ?? ["Could not analyze this clip's audio.", "วิเคราะห์เสียงของคลิปนี้ไม่ได้"])} · {tr("Using the earlier highlight data.", "ใช้ข้อมูลไฮไลท์จากระบบเดิม")}</small></p>}
+          {auto.status === "none" && !["failed", "timeout"].includes(auto.audioStatus ?? "") && <small>{(([en, thai]) => tr(en, thai))(NO_HIGHLIGHT_REASON[auto.reason ?? ""] ?? NO_HIGHLIGHT_REASON.default)}</small>}
+          {auto.status === "error" && <small>{tr("Could not analyze the hook.", "วิเคราะห์ท่อนฮุคไม่สำเร็จ")}{th && auto.reason ? `: ${auto.reason}` : ""}</small>}
           </>}
         </section>
       )}
@@ -1154,7 +1155,7 @@ export default function Page() {
           if (!selected) return;
           if (mode === "random-dance" &&
             !isRandomDanceReady(video.id)) {
-            window.alert("คลิปนี้ยังไม่มีผลไฮไลท์และฟอร์เมชันที่บันทึกครบ จึงข้ามในโหมด Random Dance");
+            setNotice(tr("This clip does not have both highlights and a formation yet, so Random Dance skips it.", "คลิปนี้ยังไม่มีผลไฮไลท์และฟอร์เมชันที่บันทึกครบ จึงข้ามในโหมด Random Dance"));
             return;
           }
           if (mode === "random-dance") startSession(selected.id, video.id);
@@ -1214,34 +1215,38 @@ export default function Page() {
           onMouseDown={(event) => { if (event.target === event.currentTarget) setPendingAddVideo(null); }}
         >
           <section className="add-playlist-dialog" role="dialog" aria-modal="true" aria-labelledby="add-playlist-title">
-            <h2 id="add-playlist-title">เลือก playlist ปลายทาง</h2>
+            <h2 id="add-playlist-title">{tr("Add to a playlist", "เลือก playlist ปลายทาง")}</h2>
             <p>{pendingAddVideo.title}</p>
             <label>
-              เลือก playlist ที่มีอยู่
+              {tr("Choose an existing playlist", "เลือก playlist ที่มีอยู่")}
               <select value={addDestinationId} onChange={(event) => { setAddDestinationId(event.target.value); setNewPlaylistName(""); }}>
-                <option value="">เลือก playlist</option>
+                <option value="">{tr("Choose a playlist", "เลือก playlist")}</option>
                 {addablePlaylists.map((playlist) => (
                   <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
                 ))}
                 {playlistsAlreadyContainingVideo.map((playlist) => (
                   <option key={playlist.id} value={playlist.id} disabled style={{ color: "#999" }}>
-                    {playlist.name} — อยู่ในเพลย์ลิสต์แล้ว
+                    {playlist.name} — {tr("already in this playlist", "อยู่ในเพลย์ลิสต์แล้ว")}
                   </option>
                 ))}
               </select>
             </label>
-            {addDestinationHasVideo && <small role="status">คลิปนี้อยู่ใน playlist นี้แล้ว</small>}
+            {addDestinationHasVideo && <small role="status">{tr("This clip is already in that playlist.", "คลิปนี้อยู่ใน playlist นี้แล้ว")}</small>}
             <label>
-              หรือสร้าง playlist ใหม่
-              <input value={newPlaylistName} onChange={(event) => { setNewPlaylistName(event.target.value); if (event.target.value) setAddDestinationId(""); }} placeholder="ชื่อ playlist ใหม่" />
+              {tr("Or create a new playlist", "หรือสร้าง playlist ใหม่")}
+              <input value={newPlaylistName} onChange={(event) => { setNewPlaylistName(event.target.value); if (event.target.value) setAddDestinationId(""); }} placeholder={tr("New playlist name", "ชื่อ playlist ใหม่")} />
             </label>
             <div>
-              <button type="button" onClick={() => setPendingAddVideo(null)}>ยกเลิก</button>
-              <button type="button" onClick={confirmAddToPlaylist} disabled={!newPlaylistName.trim() && (!addDestinationId || addDestinationHasVideo)}>เพิ่มคลิป</button>
+              <button type="button" onClick={() => setPendingAddVideo(null)}>{tr("Cancel", "ยกเลิก")}</button>
+              <button type="button" onClick={confirmAddToPlaylist} disabled={!newPlaylistName.trim() && (!addDestinationId || addDestinationHasVideo)}>{tr("Add clip", "เพิ่มคลิป")}</button>
             </div>
           </section>
         </div>
       )}
+      {notice && <div className="app-notice" role="alert">
+        <span>{notice}</span>
+        <button type="button" onClick={() => setNotice(null)} aria-label={tr("Close", "ปิด")}>×</button>
+      </div>}
       <nav className="bottom-nav" aria-label={tr("Main navigation", "เมนูหลัก")}>
         {([["home", tr("Home", "หน้าหลัก")], ["random", tr("Random Dance", "สุ่มเต้น")], ["practice", tr("Practice", "ฝึกเต้น")], ["formation-studio", tr("My Projects", "โปรเจกต์ของฉัน")], ["playlists", tr("Playlists", "เพลย์ลิสต์")]] as const).map(([view, label]) => <button type="button" key={view} className={activeView === view ? "active" : ""} onClick={() => navigate(view)} aria-current={activeView === view ? "page" : undefined}><span aria-hidden="true"><NavIcon name={view} /></span><small>{label}</small></button>)}
       </nav>

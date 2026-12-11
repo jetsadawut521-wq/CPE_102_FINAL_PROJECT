@@ -36,12 +36,13 @@ export default function VideoInfo({ videoId, fallbackTitle, fallbackChannel, lan
     fetch(`/api/youtube/metadata?id=${encodeURIComponent(videoId)}`, { signal: controller.signal })
       .then(async (response) => {
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error ?? "โหลดข้อมูลคลิปไม่สำเร็จ");
+        if (!response.ok) throw new Error(th ? data.error ?? "โหลดข้อมูลคลิปไม่สำเร็จ"
+          : String(data.error ?? "").includes("YOUTUBE_API_KEY") ? "YOUTUBE_API_KEY is not set in .env.local." : "Could not load the clip details.");
         return data as VideoInfoData;
       })
       .then(setInfo)
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "โหลดข้อมูลคลิปไม่สำเร็จ");
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : th ? "โหลดข้อมูลคลิปไม่สำเร็จ" : "Could not load the clip details.");
       });
 
     return () => controller.abort();

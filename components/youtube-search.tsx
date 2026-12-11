@@ -135,16 +135,17 @@ export default function YouTubeSearch({ language = "English", inputRef, inline =
     try {
       const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&mode=${nextMode}`, { signal: ac.signal });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "ค้นหาไม่สำเร็จ");
+      if (!res.ok) throw new Error(th ? json.error ?? "ค้นหาไม่สำเร็จ"
+        : String(json.error ?? "").includes("YOUTUBE_API_KEY") ? "YOUTUBE_API_KEY is not set in .env.local." : "Search failed. Try again.");
       if (requestId === request.current) setResults(json.items);
     } catch (err) {
       if (requestId !== request.current || ac.signal.aborted) return;
-      setError(err instanceof Error ? err.message : "ค้นหาไม่สำเร็จ");
+      setError(err instanceof Error ? err.message : th ? "ค้นหาไม่สำเร็จ" : "Search failed. Try again.");
       setResults(null);
     } finally {
       if (requestId === request.current) setLoading(false);
     }
-  }, []);
+  }, [th]);
 
   useEffect(() => {
     if (!inline) return;
@@ -221,7 +222,7 @@ export default function YouTubeSearch({ language = "English", inputRef, inline =
             <img src={v.thumbnail} alt="" loading="lazy" />
             <i aria-hidden="true">▶</i>
           </button>
-          {onToggleLike && <span className="practice-result-heart"><HeartButton liked={likedIds?.has(v.id) ?? false} onClick={() => onToggleLike(v)} /></span>}
+          {onToggleLike && <span className="practice-result-heart"><HeartButton liked={likedIds?.has(v.id) ?? false} onClick={() => onToggleLike(v)} language={language} /></span>}
         </div>
         <div className="practice-result-info"><strong className="youtube-origin" title={v.title}>{title}</strong><small className="youtube-origin">{title !== v.title && song ? song.artist : v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small>
           {showBrowse && typeLabel && <span className="practice-result-type">{typeLabel}</span>}
@@ -239,7 +240,7 @@ export default function YouTubeSearch({ language = "English", inputRef, inline =
             <img src={v.thumbnail} alt="" width={120} height={68} loading="lazy" />
             <span className="youtube-origin">{v.title}<br /><small>{v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small></span>
           </button>
-          {onToggleLike && <HeartButton liked={likedIds?.has(v.id) ?? false} onClick={() => onToggleLike(v)} />}
+          {onToggleLike && <HeartButton liked={likedIds?.has(v.id) ?? false} onClick={() => onToggleLike(v)} language={language} />}
           {onAdd && <button type="button" onClick={() => onAdd(v)} style={{ whiteSpace: "nowrap" }}>+ playlist</button>}
         </li>
       ))}

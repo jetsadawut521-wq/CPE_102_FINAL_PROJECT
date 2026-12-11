@@ -1229,7 +1229,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const fullscreenHighlights = showAnalysisTools && (
     <section className="yp-fullscreen-highlights" aria-label={tr("Clip highlights", "ไฮไลท์คลิป")}>
       <div className="yp-highlight-heading">
-        <strong>HIGHLIGHT / A–B</strong>
+        <strong>{tr("HIGHLIGHT / A–B", "ไฮไลท์ / A–B")}</strong>
         <small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small>
       </div>
       <div className="yp-fullscreen-waveform" aria-hidden="true">
@@ -1271,7 +1271,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
 
   const controls = (
       <div className="yp-controls">
-        {showAnalysisTools && !isFullscreen && <div className="yp-highlight-heading"><strong>HIGHLIGHT / A–B</strong><small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small></div>}
+        {showAnalysisTools && !isFullscreen && <div className="yp-highlight-heading"><strong>{tr("HIGHLIGHT / A–B", "ไฮไลท์ / A–B")}</strong><small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small></div>}
 
         <div className="yp-seek">
           <span>{formatTime(time)}</span>
@@ -1303,7 +1303,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                         left: `${(range.start / duration) * 100}%`,
                         width: `${((Math.min(range.end, duration) - range.start) / duration) * 100}%`,
                       }}
-                      title={`${h.label} (${formatTime(range.start)}–${formatTime(range.end)})`}
+                      title={`${highlightLabel(h.label, language)} (${formatTime(range.start)}–${formatTime(range.end)})`}
                       onPointerDown={highlightDraft && activeHl === i ? (event) => beginHighlightDrag(event, i, "move") : undefined}
                     >
                       {highlightDraft && activeHl === i && <>
@@ -1364,7 +1364,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
         {showAnalysisTools && !isFullscreen && highlights.length > 0 && (
           <button type="button" className="yp-hl-loop" aria-pressed={loopHl} disabled={activeHl === null}
             onClick={() => setLoopHl((value) => !value)}>
-            Loop {loopHl ? "on" : "off"}
+            {loopHl ? tr("Loop on", "วนซ้ำ: เปิด") : tr("Loop off", "วนซ้ำ: ปิด")}
           </button>
         )}
 
@@ -1838,6 +1838,19 @@ const ORIGINAL_TARGET = "__original__";
  * แก้ไฮไลต์: Original แก้ไม่ได้ (ยกเว้น admin) — แก้ในโปรเจกต์ที่เลือก หรือสร้างสำเนาจาก Original เป็นโปรเจกต์ใหม่
  * แสดงชัดเจนว่ากำลังแก้ลงที่ไหน และล็อกการเปลี่ยนปลายทางเมื่อมีการแก้ที่ยังไม่บันทึก
  */
+/** Analyzer-made highlight labels are stored in Thai; show them in English when the site is in English. */
+function highlightLabel(label: string | undefined, language: string) {
+  if (!label || language === "ไทย") return label ?? "";
+  return label
+    .replace("ท่อนซ้ำที่อาจเป็นฮุค (โหมดเร็ว · ทดลอง)", "Possible hook (fast mode · experimental)")
+    .replace("ท่อนฮุค (วิเคราะห์เสียง · ระบบคาดการณ์)", "Hook (audio analysis · predicted)")
+    .replace(/^ท่อนฮุค รอบ (\d+)\/(\d+) \(ระบบคาดการณ์\)$/, "Hook $1/$2 (predicted)")
+    .replace("(ผู้อัปโหลดระบุ)", "(from the uploader)")
+    .replace("(คอมเมนต์ระบุ — โปรดตรวจสอบ)", "(from comments — please check)")
+    .replace(/^เบรคแดนซ์/, "Dance break")
+    .replace("ท่อนที่เพิ่มเอง", "Added segment");
+}
+
 function HighlightEditor({ highlights, duration, currentTime, language, draft, setDraft, projects, selectedProjectId,
   originalHighlights, canEditOriginal, canSaveProjects, newProjectName, onSaveTarget, onRequireLogin }: {
   highlights: AutoSegment[];
