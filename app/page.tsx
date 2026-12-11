@@ -5,21 +5,33 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import HeartButton from "@/components/heart-button";
 import PlaylistPanel from "@/components/playlist-panel";
+import PracticeRecommendations from "@/components/practice-recommendations";
+import OpeningVideo from "@/components/opening-video";
+import HomeFeatureCarousel from "@/components/home-feature-carousel";
 import recommendedSeed from "@/data/recommended-playlists.json";
 import YouTubePlayer from "@/components/youtube-player";
+import FormationStudio from "@/components/formation-studio";
+import FormationProjects, { deleteProject, readProjects, storeProject, type FormationProject } from "@/components/formation-projects";
+import type { FormationSection } from "@/lib/formation-plan";
 import VideoInfo from "@/components/video-info";
 import YouTubeSearch from "@/components/youtube-search";
 import { useWatchHistory } from "@/lib/use-watch-history";
 import { useAutoHighlights } from "@/lib/auto-highlights";
 import { classifyVideo } from "@/lib/search-category";
-import { readSavedFormations, readSavedHighlights } from "@/lib/analysis-storage";
+import { isSynced, readAnalysisPlan, readSavedFormations, readSavedHighlights, saveAnalysisPlan, setAnalysisUser, syncAnalysis, syncAnalysisWithin } from "@/lib/analysis-storage";
 import { DEFAULT_LIKED_COLOR, DEFAULT_PLAYLIST_COLOR, DEFAULT_PLAYLIST_ICON, isLikedId, usePlaylists, type PlayMode, type Playlist } from "@/lib/playlist";
+import { useAccount } from "@/lib/use-account";
+import ProfileRow from "@/components/profile-row";
 import type { VideoItem } from "@/lib/youtube";
+import ReportButton from "@/components/report-button";
+import AnalysisActions from "@/components/analysis-actions";
 
 const MODE_KEY = "muverse:playmode";
+const SIS_MIRROR_PRACTICE_ID = "n-g2ERvuWUM";
 const PLAYLIST_COLORS = ["#ff7738", "#c9f45b", "#b894ff", "#45d5ee", "#ff5a9d", "#4d8dff", "#ffd84d", "#63dba0"];
 const BUILT_IN_RECOMMENDED = recommendedSeed.playlists as Playlist[];
-const HERO_VIDEO: VideoItem = {
+const PRACTICE_DISCOVERY = BUILT_IN_RECOMMENDED.flatMap((playlist) => playlist.items);
+const FEATURE_PRACTICE_VIDEO: VideoItem = {
   id: "-q_S27LbNKU",
   title: "ATEEZ(에이티즈) - 'BAD' Official MV",
   channel: "KQ ENTERTAINMENT",
@@ -27,16 +39,21 @@ const HERO_VIDEO: VideoItem = {
   durationSec: 225,
   category: "other",
 };
+const FEATURE_HIGHLIGHT_VIDEO = PRACTICE_DISCOVERY.find((video) => video.id === "knZeVApy9eg");
+const PRACTICE_STAGES = [
+  { id: "dxyw18NOLlY", title: "BLACKPINK - 'PLAYING WITH FIRE' | Inkigayo", channel: "SBSKPOP X INKIGAYO", durationSec: 197 },
+  { id: "qaO0Wq3Acfs", title: "NewJeans - 'Ditto' | Inkigayo", channel: "SBSKPOP X INKIGAYO", durationSec: 214 },
+  { id: "O69XRGnuUEM", title: "ILLIT - 'Magnetic' | M Countdown", channel: "Mnet K-POP", durationSec: 222 },
+].map((video) => ({
+  ...video,
+  thumbnail: `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`,
+  practiceType: "performance" as const,
+}));
+const PRACTICE_CATALOG = [...new Map(
+  [FEATURE_PRACTICE_VIDEO, ...PRACTICE_DISCOVERY, ...PRACTICE_STAGES].map((video) => [video.id, video]),
+).values()];
 
-type NavIconName = "home" | "random" | "practice" | "playlists" | "account";
-
-function fallbackHeroThumbnail(image: HTMLImageElement, videoId: string) {
-  const quality = image.dataset.thumbnailQuality ?? "maxresdefault";
-  const nextQuality = quality === "maxresdefault" ? "sddefault" : quality === "sddefault" ? "hqdefault" : null;
-  if (!nextQuality) return;
-  image.dataset.thumbnailQuality = nextQuality;
-  image.src = `https://img.youtube.com/vi/${videoId}/${nextQuality}.jpg`;
-}
+type NavIconName = "home" | "random" | "practice" | "formation-studio" | "playlists";
 
 function NavIcon({ name }: { name: NavIconName }) {
   const common = { className: "nav-icon", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, focusable: false as const };
@@ -44,8 +61,8 @@ function NavIcon({ name }: { name: NavIconName }) {
     case "home": return <svg {...common}><path d="M3.5 10.5 12 3.8l8.5 6.7v9.2h-6v-6h-5v6h-6z" /></svg>;
     case "random": return <svg {...common}><path d="M3 7h2.5c1.2 0 2.2.5 3 1.4l7 8.2c.8.9 1.8 1.4 3 1.4H21" /><path d="m17 14 4 4-4 4" /><path d="M3 17h2.5c1.2 0 2.2-.5 3-1.4l7-8.2c.8-.9 1.8-1.4 3-1.4H21" /><path d="m17 2 4 4-4 4" /></svg>;
     case "practice": return <svg {...common}><path d="M3 4.5h18v15H3z" /><path d="m10 8 6 4-6 4z" /></svg>;
+    case "formation-studio": return <svg {...common} fill="currentColor" stroke="none"><circle cx="12" cy="4.5" r="2" /><circle cx="6" cy="11.5" r="2" /><circle cx="18" cy="11.5" r="2" /><circle cx="3.5" cy="19" r="2" /><circle cx="12" cy="16" r="2" /><circle cx="20.5" cy="19" r="2" /></svg>;
     case "playlists": return <svg {...common}><path d="M3 5h12M3 11h12M3 17h8" /><path d="m15 15 6 3.5-6 3.5z" /></svg>;
-    case "account": return <svg {...common}><circle cx="12" cy="7.5" r="3.5" /><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2" /></svg>;
   }
 }
 
@@ -87,23 +104,51 @@ const AUDIO_FAILURE_REASON: Record<string, string> = {
   "analysis-failed": "ตัววิเคราะห์เกิดข้อผิดพลาดหลังรับเสียง กรุณาส่งข้อความผิดพลาดจาก Ubuntu",
 };
 
-type AppView = "home" | "random" | "practice" | "playlists" | "account";
+type AppView = NavIconName;
+type StudioEntry = FormationProject & {
+  origin?: "clip" | "projects";
+  projectId?: string;
+  newProjectId?: string;
+  startFromClipPlan?: boolean;
+  startFromOriginal?: boolean;
+  copyFromProjectId?: string;
+};
 
 // Store enough app state in each browser history entry to restore the actual prior screen.
 interface NavEntry {
-  mv: { video: VideoItem | null; sourceId: string | null; view?: AppView; selectedId?: string | null; practiceSearchMode?: boolean; practiceSearchQuery?: string | null; randomPickerMode?: boolean };
+  mv: { video: VideoItem | null; sourceId: string | null; view?: AppView; selectedId?: string | null; practiceSearchMode?: boolean; practiceSearchQuery?: string | null; randomPickerMode?: boolean; project?: StudioEntry };
   playlistDetailOpen?: boolean;
+}
+
+function navigationState() {
+  const state = { ...window.history.state };
+  delete state.muverseFormationReturn;
+  delete state.muverseFormationStudio;
+  return state;
 }
 
 export default function Page() {
   const pl = usePlaylists();
+  const account = useAccount();
+  const hasAccount = account.user !== null;
+  const playRequest = useRef(0);
+  const [studioProject, setStudioProject] = useState<StudioEntry>();
+  const studioDrafts = useRef(new Map<string, FormationSection[]>());
+  const studioDraftNames = useRef(new Map<string, string>());
   const [current, setCurrent] = useState<VideoItem | null>(null);
+  const practiceSearchClips = useRef(new Map<string, VideoItem[]>());
   const [activeView, setActiveView] = useState<AppView>("home");
+  const practiceSearchInput = useRef<HTMLInputElement>(null);
+  const focusPracticeSearch = useRef(false);
+  useEffect(() => {
+    if (activeView === "practice" && focusPracticeSearch.current) {
+      focusPracticeSearch.current = false;
+      practiceSearchInput.current?.focus({ preventScroll: true });
+    }
+  }, [activeView]);
   const [practiceSearchMode, setPracticeSearchMode] = useState(false);
   const [randomPickerMode, setRandomPickerMode] = useState(false);
   const [practiceSearchQuery, setPracticeSearchQuery] = useState<string | null>(null);
-  const [accountMode, setAccountMode] = useState<"login" | "create" | "reset">("login");
-  const [accountNotice, setAccountNotice] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
   const [appDark, setAppDark] = useState(false);
@@ -121,8 +166,12 @@ export default function Page() {
     document.documentElement.dataset.theme = appDark ? "dark" : "light";
     window.localStorage.setItem("muverse:theme", appDark ? "dark" : "light");
   }, [appDark]);
-  useEffect(() => { window.localStorage.setItem("muverse:language", displayLanguage); }, [displayLanguage]);
   useEffect(() => { document.documentElement.lang = th ? "th" : "en"; }, [th]);
+  function selectLanguage(language: "English" | "ไทย") {
+    window.localStorage.setItem("muverse:language", language);
+    setDisplayLanguage(language);
+    setLanguageOpen(false);
+  }
   useEffect(() => {
     if (!settingsOpen) return;
     const close = () => { setSettingsOpen(false); setLanguageOpen(false); };
@@ -155,9 +204,12 @@ export default function Page() {
   const [newPlaylistVisibility, setNewPlaylistVisibility] = useState<"private" | "public">("private");
   const [mode, setMode] = useState<PlayMode>("sequential");
   const [analysisRevision, setAnalysisRevision] = useState(0);
+  const [, refreshProjects] = useState(0);
   const [focusSerial, setFocusSerial] = useState(0);
   const isTutorial = !!current && (current.category === "tutorial" || classifyVideo(current.title) === "tutorial");
-  const auto = useAutoHighlights(isTutorial ? undefined : current?.id); // คลิปสอนเต้นไม่เรียกตัววิเคราะห์ท่อนฮุค
+  const isClipView = (activeView === "practice" && !practiceSearchMode) ||
+    (activeView === "random" && !randomPickerMode);
+  const auto = useAutoHighlights(isClipView && !isTutorial ? current?.id : undefined);
   const [homeKey, setHomeKey] = useState(0); // เปลี่ยนค่านี้เพื่อรีเซ็ตหน้าค้นหา/หน้า playlist กลับสู่สภาพเริ่มต้น
   const session = useRef<ShuffleSession>({ sourceId: null, history: [], cursor: -1, round: new Set() });
   const randomSkipGuard = useRef<string | null>(null);
@@ -185,6 +237,22 @@ export default function Page() {
     return () => window.removeEventListener("muverse:analysis-updated", refresh);
   }, []);
 
+  // ผลวิเคราะห์ส่วนกลาง: ผูกกับบัญชีที่ล็อกอิน แล้วดึงผลของคลิปในเพลย์ลิสต์ทั้งหมดมาไว้ก่อน (Random Dance ต้องรู้ว่าคลิปไหนพร้อม)
+  const accountId = account.user?.id ?? null;
+  const currentId = current?.id;
+  useEffect(() => {
+    if (account.loaded) setAnalysisUser(accountId);
+  }, [account.loaded, accountId]);
+  useEffect(() => {
+    if (!account.loaded || (activeView !== "random" && activeView !== "playlists")) return;
+    const ids = [...pl.playlists, ...BUILT_IN_RECOMMENDED].flatMap((playlist) => playlist.items.map((video) => video.id));
+    void syncAnalysis(ids);
+  }, [account.loaded, accountId, activeView, pl.playlists]);
+
+  useEffect(() => {
+    if (account.loaded && currentId && !isSynced(currentId)) void syncAnalysis([currentId]);
+  }, [account.loaded, accountId, currentId]);
+
   // จำวิธีเล่นที่เลือกไว้ (อ่านหลัง mount เพื่อกัน hydration ไม่ตรงกับฝั่งเซิร์ฟเวอร์)
   useEffect(() => {
     try {
@@ -198,9 +266,10 @@ export default function Page() {
   // Restore the view and its selected clip/playlist when browser Back/Forward is used.
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      ++playRequest.current;
       const mv = (e.state as Partial<NavEntry> | null)?.mv;
       const video = mv?.video ?? null;
-      if (video) recordVisit(video);
+      setStudioProject(mv?.project);
       setCurrent(video);
       setSourceId(video ? mv?.sourceId ?? null : null);
       setActiveView(mv?.view ?? (video ? "practice" : "home"));
@@ -212,6 +281,7 @@ export default function Page() {
     };
     const historyState = window.history.state as (Record<string, unknown> & Partial<NavEntry>) | null;
     const initial = historyState?.mv;
+    setStudioProject(initial?.project);
     if (!initial) {
       window.history.replaceState({ ...historyState, playlistDetailOpen: false, mv: { video: null, sourceId: null, view: "home", selectedId: null, practiceSearchMode: false, practiceSearchQuery: null, randomPickerMode: false } } satisfies NavEntry, "");
     }
@@ -243,7 +313,9 @@ export default function Page() {
   function goHome(e: React.MouseEvent) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // เปิดแท็บใหม่ตามปกติ
     e.preventDefault();
-    window.history.pushState({ ...window.history.state, playlistDetailOpen: false, mv: { video: null, sourceId: null, view: "home", selectedId, practiceSearchMode: false, practiceSearchQuery: null, randomPickerMode: false } } satisfies NavEntry, "");
+    ++playRequest.current;
+    setStudioProject(undefined);
+    window.history.pushState({ ...navigationState(), playlistDetailOpen: false, mv: { video: null, sourceId: null, view: "home", selectedId, practiceSearchMode: false, practiceSearchQuery: null, randomPickerMode: false } } satisfies NavEntry, "");
     setCurrent(null);
     setSourceId(null);
     if (mode === "random-dance") changeMode("sequential");
@@ -255,25 +327,62 @@ export default function Page() {
   }
 
   function play(video: VideoItem, fromPlaylistId: string | null, scroll = true, nav: "push" | "replace" = "push") {
+    // ดึงผลวิเคราะห์ส่วนกลางของคลิปนี้ก่อน (รอไม่เกิน 1.5 วินาที) เครื่องมือฟอร์เมชัน/ไฮไลต์จะได้เริ่มจากผลหลัก
+    const request = ++playRequest.current;
+    if (account.loaded && !isSynced(video.id)) {
+      void syncAnalysisWithin(video.id).then(() => {
+        if (request === playRequest.current) playNow(video, fromPlaylistId, scroll, nav);
+      });
+      return;
+    }
+    playNow(video, fromPlaylistId, scroll, nav);
+  }
+
+  function playNow(video: VideoItem, fromPlaylistId: string | null, scroll: boolean, nav: "push" | "replace") {
+    setStudioProject(undefined);
     recordVisit(video);
     const nextView: AppView = mode === "random-dance" && fromPlaylistId ? "random" : "practice";
-    const nextSearchQuery = fromPlaylistId ? null : practiceSearchQuery;
+    const nextSearchQuery = fromPlaylistId || practiceSearchMode ? null : practiceSearchQuery;
     const entry: NavEntry = { mv: { video, sourceId: fromPlaylistId, view: nextView, selectedId, practiceSearchMode: false, practiceSearchQuery: nextSearchQuery, randomPickerMode: false } };
-    if (nav === "push") window.history.pushState({ ...window.history.state, playlistDetailOpen: false, ...entry }, "");
-    else window.history.replaceState({ ...window.history.state, playlistDetailOpen: false, ...entry }, "");
+    const state = { ...navigationState(), playlistDetailOpen: false, ...entry };
+    if (nav === "push") window.history.pushState(state, "");
+    else window.history.replaceState(state, "");
     setCurrent(video);
     setSourceId(fromPlaylistId);
     setActiveView(nextView);
     setPlaylistDetailOpen(false);
     setPracticeSearchMode(false);
-    if (fromPlaylistId) setPracticeSearchQuery(null);
+    setPracticeSearchQuery(nextSearchQuery);
     setRandomPickerMode(false);
     setFocusSerial((value) => value + 1);
     // เครื่องเล่นอยู่ด้านบน เลื่อนขึ้นไปให้เห็นทันทีหลังเลือกคลิป (ตอนเล่นเพลงถัดไปอัตโนมัติไม่เลื่อน)
     if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function playDiscoveredClip(video: VideoItem, candidates: VideoItem[]) {
+    practiceSearchClips.current.set(video.id, candidates);
+    play(video, null);
+  }
+
   // ให้ผู้ใช้เลือกปลายทางทุกครั้ง แทนที่จะเดา playlist ปัจจุบันหรือ playlist แรก
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandled.current) return;
+    deepLinkHandled.current = true;
+    const id = new URLSearchParams(window.location.search).get("v");
+    if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    const request = ++playRequest.current;
+    fetch(`/api/youtube/metadata?id=${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((info: { title?: string; channel?: string } | null) => {
+        if (request !== playRequest.current) return;
+        play({ id, title: info?.title || id, channel: info?.channel ?? "", thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, durationSec: 0 }, null);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function addToPlaylist(video: VideoItem) {
     setPendingAddVideo(video);
     setAddDestinationId("");
@@ -457,34 +566,54 @@ export default function Page() {
     end: firstHighlight.end + 4,
     key: `${current.id}:${focusSerial}`,
   } : undefined;
-  const heroVideo = HERO_VIDEO;
   const recentVideoIds = new Set(visits.entries.slice(0, 8).map((entry) => entry.video.id));
   const moreVideos = [...pl.playlists.flatMap((playlist) => playlist.items), ...visits.entries.slice(8).map((entry) => entry.video)]
     .filter((video, index, all) => !recentVideoIds.has(video.id) && all.findIndex((item) => item.id === video.id) === index);
-  const discoverVideos = moreVideos.slice(0, 4);
+  const discoverVideos = (hasAccount ? moreVideos : BUILT_IN_RECOMMENDED.flatMap((playlist) => playlist.items)).slice(0, 4);
 
-  function navigate(view: AppView, nextSelectedId = selectedId) {
+  function navigate(view: AppView, nextSelectedId = selectedId, searchQuery: string | null = null) {
+    ++playRequest.current;
+    setStudioProject(undefined);
     if (view === "random" && mode !== "random-dance") changeMode("random-dance", false);
-    if (view !== "random" && mode === "random-dance") changeMode("sequential");
+    if (view !== "random" && view !== "formation-studio" && mode === "random-dance") changeMode("sequential");
     const nextSearchMode = view === "practice";
     const nextRandomPickerMode = view === "random";
-    const nextSearchQuery = view === "practice" ? null : practiceSearchQuery;
-    const shouldPush = view !== activeView || (view === "practice" && !practiceSearchMode) || nextSelectedId !== selectedId;
+    const nextSearchQuery = view === "practice" ? searchQuery : null;
+    const shouldPush = view !== activeView || Boolean(studioProject) || (view === "practice" && !practiceSearchMode) || nextSelectedId !== selectedId;
     if (shouldPush) {
-      window.history.pushState({ ...window.history.state, playlistDetailOpen: false, mv: { video: current, sourceId, view, selectedId: nextSelectedId, practiceSearchMode: nextSearchMode, practiceSearchQuery: nextSearchQuery, randomPickerMode: nextRandomPickerMode } } satisfies NavEntry, "");
+      window.history.pushState({ ...navigationState(), playlistDetailOpen: false, mv: { video: current, sourceId, view, selectedId: nextSelectedId, practiceSearchMode: nextSearchMode, practiceSearchQuery: nextSearchQuery, randomPickerMode: nextRandomPickerMode } } satisfies NavEntry, "");
     }
     setActiveView(view);
     setSelectedId(nextSelectedId);
     setPlaylistDetailOpen(false);
     setPracticeSearchMode(nextSearchMode);
     setRandomPickerMode(nextRandomPickerMode);
-    if (view === "practice") setPracticeSearchQuery(null);
+    setPracticeSearchQuery(nextSearchQuery);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function openFormationStudio(video: VideoItem, time = 0, volume = 80, origin: StudioEntry["origin"] = "projects", projectId?: string | null, copyFromCurrent = false) {
+    if (!account.loaded) return;
+    const project: StudioEntry = { video, time, volume, origin, projectId: copyFromCurrent ? undefined : projectId ?? undefined,
+      newProjectId: origin === "clip" && (copyFromCurrent || projectId == null) ? crypto.randomUUID() : undefined,
+      startFromOriginal: copyFromCurrent && projectId === undefined,
+      copyFromProjectId: copyFromCurrent ? projectId ?? undefined : undefined,
+      startFromClipPlan: projectId === null, owner: accountId, updated: Date.now() };
+    ++playRequest.current;
+    const entry: NavEntry = {
+      mv: { video: current, sourceId, view: "formation-studio", selectedId, project },
+      playlistDetailOpen: false,
+    };
+    window.history.pushState({ ...navigationState(), ...entry }, "");
+    setStudioProject(project);
+    setActiveView("formation-studio");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
   function openRandomPlaylist(playlist: Playlist) {
+    ++playRequest.current;
     if (mode !== "random-dance") changeMode("random-dance", false);
-    window.history.pushState({ ...window.history.state, playlistDetailOpen: true, mv: {
+    window.history.pushState({ ...navigationState(), playlistDetailOpen: true, mv: {
       video: current, sourceId, view: "random", selectedId: playlist.id,
       practiceSearchMode: false, practiceSearchQuery, randomPickerMode: true,
     } } satisfies NavEntry, "");
@@ -496,7 +625,7 @@ export default function Page() {
   }
 
   useEffect(() => {
-    if (mode !== "random-dance" || !source || !current) return;
+    if (!isClipView || mode !== "random-dance" || !source || !current) return;
     const eligible = source.items.filter((video) =>
       !!readSavedHighlights(video.id)?.length && !!readSavedFormations(video.id)?.length);
     if (eligible.some((video) => video.id === current.id)) {
@@ -514,68 +643,152 @@ export default function Page() {
     const next = eligible[Math.floor(Math.random() * eligible.length)];
     startSession(source.id, next.id);
     play(next, source.id, false, "replace");
-  }, [mode, source?.id, current?.id, analysisRevision]);
+  }, [isClipView, mode, source?.id, current?.id, analysisRevision]);
+
+  const isPracticeCatalog = activeView === "practice" && (practiceSearchMode || !current);
+  const clipProjects = current && isClipView && account.loaded
+    ? readProjects(accountId).filter((project) => project.video.id === current.id).sort((a, b) => b.updated - a.updated)
+    : [];
+
+  function defaultProjectName(video: VideoItem, projects: ReturnType<typeof readProjects>) {
+    const names = new Set(projects.filter((project) => project.video.id === video.id).map((project) => project.name));
+    let name = video.title;
+    for (let suffix = 2; names.has(name); suffix++) name = `${video.title} (${suffix})`;
+    return name;
+  }
+
+  const activeProject = account.loaded && activeView === "formation-studio" && studioProject?.owner === accountId ? studioProject : undefined;
+  const savedProject = activeProject?.projectId ? readProjects(accountId).find((item) => item.id === activeProject.projectId) : undefined;
+  const editingProject = activeProject?.projectId && !savedProject ? undefined : activeProject;
+
+  if (editingProject) {
+    const { video, time, volume, origin, projectId, newProjectId } = editingProject;
+    const draftKey = `${editingProject.owner ?? "guest"}:${projectId || newProjectId ? "project" : origin ?? "projects"}:${projectId ?? newProjectId ?? video.id}`;
+    const existingProject = newProjectId ? undefined : savedProject ?? readProjects(accountId).find((item) => item.id === video.id);
+    const projectToLoad = savedProject ?? (origin === "clip" ? undefined : existingProject);
+    let initialPlan = projectToLoad?.plan ?? null;
+    if (!projectToLoad && !projectId) {
+      if (editingProject.copyFromProjectId) {
+        initialPlan = readProjects(accountId)
+          .find((item) => item.id === editingProject.copyFromProjectId && item.video.id === video.id)?.plan ?? [];
+      } else if (editingProject.startFromClipPlan || !newProjectId) {
+        initialPlan = readAnalysisPlan(video.id);
+      } else if (!editingProject.startFromOriginal) {
+        initialPlan = [];
+      }
+    }
+    return <main>
+      <FormationStudio key={draftKey} videoId={video.id} videoTitle={video.title} projectName={existingProject?.name}
+        hasSavedProject={Boolean(existingProject)}
+        enteredFromClip={origin === "clip"}
+        language={displayLanguage} duration={video.durationSec} currentTime={time} volume={volume}
+        analysis={readSavedFormations(video.id) ?? []} highlights={readSavedHighlights(video.id) ?? []}
+        saved={initialPlan}
+        pendingDraft={studioDrafts.current.get(draftKey)}
+        pendingProjectName={studioDraftNames.current.get(draftKey)}
+        onDraftChange={(draft) => studioDrafts.current.set(draftKey, draft)}
+        onProjectNameChange={(name) => {
+          if (name === undefined) studioDraftNames.current.delete(draftKey);
+          else studioDraftNames.current.set(draftKey, name);
+        }}
+        onDeleteProject={existingProject ? () => {
+          deleteProject(accountId, existingProject.id);
+          studioDrafts.current.delete(`${accountId ?? "guest"}:project:${existingProject.id}`);
+          studioDraftNames.current.delete(`${accountId ?? "guest"}:project:${existingProject.id}`);
+        } : undefined}
+        onClose={(destination) => {
+          studioDrafts.current.delete(draftKey);
+          studioDraftNames.current.delete(draftKey);
+          if (origin !== "clip" && destination === "practice") {
+            play(video, null);
+          } else {
+            window.history.back();
+          }
+        }}
+        onSave={(plan, destination, projectName) => {
+          if (destination === "project") {
+            const id = projectId ?? newProjectId ?? video.id;
+            const projects = readProjects(accountId);
+            const latest = projects.find((item) => item.id === id);
+            if (projectId && !latest) throw new Error("Project was deleted");
+            const name = projectName ?? latest?.name ?? (newProjectId ? defaultProjectName(video, projects) : video.title);
+            storeProject({ id, name, video, time, volume, owner: accountId, updated: Date.now(), plan });
+            if (newProjectId && window.history.state?.mv?.project?.newProjectId === newProjectId) {
+              const state = window.history.state;
+              window.history.replaceState({ ...state, mv: { ...state.mv, project: { ...editingProject, projectId: id, newProjectId: undefined } } }, "");
+            }
+          } else {
+            saveAnalysisPlan(video.id, plan);
+          }
+        }}
+      />
+    </main>;
+  }
+
+  const accountMenu = (
+    <div className="settings-wrap" onClick={(event) => event.stopPropagation()}>
+      <button className="settings-trigger" type="button" aria-label={tr("Settings", "การตั้งค่า")} aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg>
+      </button>
+      {settingsOpen && <section className="settings-popover" aria-label={tr("Account and display settings", "การตั้งค่าบัญชีและการแสดงผล")} onClick={(event) => event.stopPropagation()}>
+        <h2>{tr("Account", "บัญชี")}</h2>
+        <div className="settings-row"><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.1A8.6 8.6 0 0 1 8.9 3.5 8.7 8.7 0 1 0 20.5 15Z"/></svg>{tr("App theme", "ธีมแอป")}</span><button className={"settings-switch " + (appDark ? "is-on" : "")} type="button" role="switch" aria-checked={appDark} aria-label={tr("Toggle app theme", "สลับธีมแอป")} onClick={() => setAppDark((dark) => !dark)}><span>{appDark ? "☾" : "☀"}</span></button></div>
+        <div className="settings-language">
+          <button className="settings-row settings-language-trigger" type="button" aria-expanded={languageOpen} onClick={() => setLanguageOpen((open) => !open)}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11M9.5 3v2m2 0c-.7 4-3.5 7-7 8m1-5c1.2 2.5 3.5 4.5 6.5 5.5M14 19l4-10 4 10m-6.5-3h5"/></svg>{tr("Display language", "ภาษาที่แสดง")}</span><span className="settings-current">{displayLanguage}<b aria-hidden="true">›</b></span></button>
+          {languageOpen && <div className="settings-language-options"><button type="button" lang="en" onClick={() => selectLanguage("English")}>English {displayLanguage === "English" && <span>✓</span>}</button><button type="button" lang="th" onClick={() => selectLanguage("ไทย")}>ไทย {displayLanguage === "ไทย" && <span>✓</span>}</button></div>}
+        </div>
+        {account.user && <ProfileRow user={account.user} tr={tr} onSaved={account.updateProfile} />}
+        {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); window.location.href = "/admin/reports"; }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Reports (admin)", "รายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
+        <button className="settings-login" type="button" onClick={() => { setSettingsOpen(false); setLanguageOpen(false); if (account.user) account.logout(); else window.location.href = "/login"; }}>{account.user ? tr("Log out", "ออกจากระบบ") : tr("Log in", "เข้าสู่ระบบ")}</button>
+      </section>}
+    </div>
+  );
 
   return (
-    <main className={"muverse-app " + (appDark ? "theme-dark" : "")}>
-      <header className="site-header">
+    <main className={`muverse-app${appDark ? " theme-dark" : ""}${activeView === "practice" ? " practice-view" : ""}${activeView === "formation-studio" ? " formation-projects-view" : ""}`}>
+      <OpeningVideo thai={th} />
+      {activeView !== "formation-studio" && <header className={isPracticeCatalog ? "site-header practice-catalog-header" : "site-header"}>
         <Link href="/" className="brand" onClick={goHome} aria-label="Muverse home">
           <span>MUVERSE</span><span className="brand-spark" aria-hidden="true">✦</span>
         </Link>
         <div className="header-actions">
-          {activeView !== "account" && activeView !== "practice" && <div className="header-search">
-            <YouTubeSearch language={displayLanguage} key={"search-" + homeKey} activeId={current?.id} onSelect={(video) => play(video, null)} onAdd={addToPlaylist} likedIds={pl.likedIds} onToggleLike={pl.toggleLike} />
+          {activeView !== "practice" && activeView !== "home" && <div className="header-search">
+            <YouTubeSearch language={displayLanguage} key={"search-" + homeKey} activeId={current?.id} onSelect={playDiscoveredClip} onAdd={hasAccount ? addToPlaylist : undefined} likedIds={pl.likedIds} onToggleLike={hasAccount ? pl.toggleLike : undefined} />
           </div>}
-          <div className={`practice-search practice-search--header${activeView === "practice" ? "" : " is-hidden"}`}><YouTubeSearch language={displayLanguage} key={"practice-search-" + homeKey} inline inlineActive={activeView === "practice" && practiceSearchQuery !== null} inlineResultsOnPage={activeView === "practice" && (practiceSearchMode || !current)} onInlineQueryChange={setPracticeSearchQuery} activeId={current?.id} onSelect={(video) => play(video, null)} onAdd={addToPlaylist} likedIds={pl.likedIds} onToggleLike={pl.toggleLike} /></div>
-          <div className="settings-wrap" onClick={(event) => event.stopPropagation()}>
-            <button className="settings-trigger" type="button" aria-label={tr("Settings", "การตั้งค่า")} aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.28 7.28 0 0 0-1.63-.95l-.36-2.54a.5.5 0 0 0-.5-.43h-3.84a.5.5 0 0 0-.5.43l-.36 2.54c-.59.22-1.13.55-1.63.95l-2.39-.96a.5.5 0 0 0-.61.22L2.73 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.7 7.7 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.5.4 1.04.72 1.63.95l.36 2.54a.5.5 0 0 0 .5.43h3.84a.5.5 0 0 0 .5-.43l.36-2.54c.59-.23 1.13-.55 1.63-.95l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64z"/></svg>
-            </button>
-            {settingsOpen && <section className="settings-popover" aria-label={tr("Account and display settings", "การตั้งค่าบัญชีและการแสดงผล")} onClick={(event) => event.stopPropagation()}>
-              <h2>{tr("Account", "บัญชี")}</h2>
-              <div className="settings-row"><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.1A8.6 8.6 0 0 1 8.9 3.5 8.7 8.7 0 1 0 20.5 15Z"/></svg>{tr("App theme", "ธีมแอป")}</span><button className={"settings-switch " + (appDark ? "is-on" : "")} type="button" role="switch" aria-checked={appDark} aria-label={tr("Toggle app theme", "สลับธีมแอป")} onClick={() => setAppDark((dark) => !dark)}><span>{appDark ? "☾" : "☀"}</span></button></div>
-              <div className="settings-language">
-                <button className="settings-row settings-language-trigger" type="button" aria-expanded={languageOpen} onClick={() => setLanguageOpen((open) => !open)}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11M9.5 3v2m2 0c-.7 4-3.5 7-7 8m1-5c1.2 2.5 3.5 4.5 6.5 5.5M14 19l4-10 4 10m-6.5-3h5"/></svg>{tr("Display language", "ภาษาที่แสดง")}</span><span className="settings-current">{displayLanguage}<b aria-hidden="true">›</b></span></button>
-                {languageOpen && <div className="settings-language-options"><button type="button" lang="en" onClick={() => { setDisplayLanguage("English"); setLanguageOpen(false); }}>English {displayLanguage === "English" && <span>✓</span>}</button><button type="button" lang="th" onClick={() => { setDisplayLanguage("ไทย"); setLanguageOpen(false); }}>ไทย {displayLanguage === "ไทย" && <span>✓</span>}</button></div>}
-              </div>
-              <button className="settings-login" type="button" onClick={() => { navigate("account"); setSettingsOpen(false); setLanguageOpen(false); }}>{tr("Log in", "เข้าสู่ระบบ")}</button>
-            </section>}
+          <div className={`practice-search practice-search--header${activeView === "practice" || activeView === "home" ? "" : " is-hidden"}`}>
+            <YouTubeSearch language={displayLanguage} key={"practice-search-" + homeKey} inline inputRef={practiceSearchInput}
+              inlineActive={activeView === "practice" && practiceSearchQuery !== null}
+              inlineResultsOnPage={isPracticeCatalog} browseVideos={PRACTICE_CATALOG}
+              onOpenInlinePage={activeView === "home" ? (query) => navigate("practice", selectedId, query) : undefined}
+              onInlineQueryChange={setPracticeSearchQuery} activeId={current?.id} onSelect={playDiscoveredClip}
+              onAdd={hasAccount ? addToPlaylist : undefined} likedIds={pl.likedIds}
+              onToggleLike={hasAccount ? pl.toggleLike : undefined} />
           </div>
+          {accountMenu}
         </div>
-      </header>
+      </header>}
+
+      {activeView === "formation-studio" && account.loaded && <FormationProjects
+        accountMenu={accountMenu}
+        language={displayLanguage}
+        owner={accountId}
+        onNewProject={() => {
+          focusPracticeSearch.current = true;
+          navigate("practice");
+        }}
+        onOpen={(video, time, volume, projectId) => openFormationStudio(video, time, volume, "projects", projectId)}
+      />}
 
       {activeView === "home" && <>
-      <section className="welcome-panel" aria-labelledby="welcome-title">
-        <div className="welcome-copy">
-          <span className="eyebrow">{tr("YOUR DAILY DOSE OF DANCE / VOL. 02", "เติมพลังการเต้นประจำวัน / VOL. 02")}</span>
-          <h1 id="welcome-title">{th ? <>ค้นหา<br /><em>ท่าเต้นถัดไป</em></> : <>FIND YOUR<br /><em>NEXT MOVE.</em></>}</h1>
-          <p>{tr("Watch it. Break it down. Make it yours.", "ดูให้ครบ แยกท่า แล้วเต้นในแบบของคุณ")}</p>
-          <div className="welcome-actions">
-            <button className="welcome-cta" type="button" onClick={() => navigate("random")}>{tr("Random Dance", "สุ่มเต้น")}</button>
-            <button className="welcome-secondary" type="button" onClick={() => navigate("practice")}>{tr("Dance Practice", "ฝึกเต้น")}</button>
-          </div>
-        </div>
-        <div className="welcome-art" aria-hidden={!heroVideo}>
-          {heroVideo && <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={heroVideo.thumbnail} alt="" data-thumbnail-quality="maxresdefault"
-              onLoad={(event) => {
-                const image = event.currentTarget;
-                if (image.naturalWidth < 300) {
-                  fallbackHeroThumbnail(image, heroVideo.id);
-                  return;
-                }
-                image.parentElement?.style.setProperty("aspect-ratio", `${image.naturalWidth} / ${image.naturalHeight}`);
-              }}
-              onError={(event) => fallbackHeroThumbnail(event.currentTarget, heroVideo.id)} />
-            <button className="hero-play" type="button" aria-label={`Play ${heroVideo.title}`} onClick={() => play(heroVideo, null)}>▶</button>
-            <span className="hero-stamp">100%<br />YOUR VIBE</span>
-
-          </>}
-        </div>
-      </section>
+      <HomeFeatureCarousel thai={th} onOpen={(feature) => {
+        if (feature === "formation") navigate("formation-studio");
+        else if (feature === "random") navigate("random");
+        else if (feature === "practice") play(FEATURE_PRACTICE_VIDEO, null);
+        else if (FEATURE_HIGHLIGHT_VIDEO) play(FEATURE_HIGHLIGHT_VIDEO, null);
+        else navigate("practice");
+      }} />
       <div className="ticker" aria-label="Muverse motto"><span>LESS SCROLLING. MORE DANCING.　 ✦　 REWIND. REPEAT. RELEASE.　 ✦　 FIND YOUR FREQUENCY.</span></div>
-      {visits.loaded && visits.entries.length > 0 && <>
+      {hasAccount && visits.loaded && visits.entries.length > 0 && <>
         <section className="home-collections jump-back-in" aria-labelledby="jump-back-in-title">
           <div className="section-heading"><div><h2 id="jump-back-in-title">{tr("JUMP BACK IN", "เล่นต่อ")}</h2></div></div>
           <div className="jump-cards">
@@ -628,12 +841,7 @@ export default function Page() {
             {repeatEntries.slice(0, 8).map(({ video, playCount }) => <article className="repeat-card" key={video.id}>
               <button className="repeat-card-play" type="button" onClick={() => play(video, null)} aria-label={`Play ${video.title}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={video.thumbnail} alt="" onLoad={(event) => {
-                  const image = event.currentTarget;
-                  if (image.naturalWidth && image.naturalHeight) {
-                    image.parentElement?.style.setProperty("aspect-ratio", `${image.naturalWidth} / ${image.naturalHeight}`);
-                  }
-                }} />
+                <img src={video.thumbnail} alt="" />
                 <i aria-hidden="true">▶</i>
               </button>
               <div className="repeat-card-meta"><strong className="youtube-origin" title={video.title}>{video.title}</strong><small><span className="youtube-origin">{video.channel || "Dance video"}</span> · {playCount} {playCount === 1 ? tr("play", "ครั้ง") : tr("plays", "ครั้ง")}</small></div>
@@ -650,13 +858,15 @@ export default function Page() {
           <button className="breakdown-option challenge" type="button" onClick={() => navigate("random")}>{tr("Challenge yourself", "ท้าทายตัวเอง")}</button>
         </div>
       </section>
-      <section className="home-collections next-mixtape" aria-labelledby="next-mixtape-title">
+      {hasAccount && <section className="home-collections next-mixtape" aria-labelledby="next-mixtape-title">
         <div className="section-heading"><h2 id="next-mixtape-title">{tr("YOUR NEXT MIXTAPE.", "มิกซ์เทปของคุณ")}</h2><button className="view-playlists" type="button" onClick={() => navigate("playlists")}>{tr("View playlists", "ดูเพลย์ลิสต์")} <span aria-hidden="true">→</span></button></div>
         <div className="next-mixtape-cards">
           {pl.playlists.filter((playlist) => playlist.items.length > 0).slice(0, 3).map((playlist) => {
             const cover = playlist.cover ?? playlist.items[0]?.thumbnail;
             return <button key={playlist.id} className="home-playlist-card" type="button" onClick={() => { setSelectedId(playlist.id); navigate("playlists"); }}>
-              {cover && <img src={cover} alt="" loading="lazy" />}
+              <span className="playlist-card-art" aria-hidden="true">
+                {cover && <img src={cover} alt="" loading="lazy" />}
+              </span>
               {playlist.id === "liked" && <span className="playlist-favorite-pin">📌 {tr("Pinned favorite", "รายการโปรด")}</span>}
               <span className="playlist-card-caption" style={{ backgroundColor: playlist.color ?? (playlist.id === "liked" ? DEFAULT_LIKED_COLOR : DEFAULT_PLAYLIST_COLOR) }}><strong>{playlist.id === "liked" ? "Liked clips" : playlist.name}</strong><small>{playlist.id === "liked" ? tr("Your saved favorites", "คลิปโปรดที่บันทึกไว้") : `${playlist.items.length} ${tr("clips · Private", "คลิป · ส่วนตัว")}`}</small></span>
               <i aria-hidden="true">{playlist.id === "liked" ? "♥" : playlist.icon ?? DEFAULT_PLAYLIST_ICON}</i>
@@ -664,55 +874,77 @@ export default function Page() {
           })}
           {!pl.playlists.some((playlist) => playlist.items.length > 0) && <button className="create-mixtape" type="button" onClick={() => navigate("playlists")}>{tr("Create your first playlist", "สร้างเพลย์ลิสต์แรกของคุณ")} <span aria-hidden="true">→</span></button>}
         </div>
-      </section>
+      </section>}
       <section className="home-collections discover-more" aria-labelledby="discover-more-title">
         <div className="section-heading"><h2 id="discover-more-title">{tr("DISCOVER MORE", "ค้นพบเพิ่มเติม")}</h2></div>
         {discoverVideos.length > 0 ? <div className="home-cards">
           {discoverVideos.map((video) => <article className="repeat-card" key={video.id}>
             <button className="repeat-card-play" type="button" onClick={() => play(video, null)} aria-label={`Play ${video.title}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={video.thumbnail} alt="" loading="lazy" onLoad={(event) => {
-                const image = event.currentTarget;
-                if (image.naturalWidth && image.naturalHeight) {
-                  image.parentElement?.style.setProperty("aspect-ratio", `${image.naturalWidth} / ${image.naturalHeight}`);
-                }
-              }} />
+              <img src={video.thumbnail} alt="" loading="lazy" />
               <i aria-hidden="true">▶</i>
             </button>
             <div className="repeat-card-meta"><strong className="youtube-origin" title={video.title}>{video.title}</strong><small className="youtube-origin">{video.channel || "Dance video"}</small></div>
-            <HeartButton liked={pl.likedIds.has(video.id)} onClick={() => pl.toggleLike(video)} size={23} />
+            {hasAccount && <HeartButton liked={pl.likedIds.has(video.id)} onClick={() => pl.toggleLike(video)} size={23} />}
           </article>)}
         </div> : <p className="discover-empty">{tr("Search for a dance clip above and it will be ready to play here.", "ค้นหาคลิปเต้นด้านบน แล้วคลิปจะแสดงที่นี่")}</p>}
       </section>
       </>}
 
-      {current && ((activeView === "practice" && !practiceSearchMode) || (activeView === "random" && !randomPickerMode)) && (
+      {current && isClipView && (
         <section id="practice" className={`current-video ${activeView === "random" ? "random-player" : ""}`}>
           <div className="practice-layout">
           <div className="player-column"><YouTubePlayer
             language={displayLanguage}
             videoId={current.id}
-            showAnalysisTools={!isTutorial}
+            videoTitle={current.title}
+            onOpenFormationStudio={(time, volume, duration, projectId, copyFromCurrent) => openFormationStudio({
+              ...current, durationSec: duration || current.durationSec,
+            }, time, volume, "clip", projectId, copyFromCurrent)}
+            showAnalysisTools={!isTutorial || current.id === SIS_MIRROR_PRACTICE_ID || clipProjects.length > 0}
+            formationProjects={clipProjects}
+            onSaveFormationProject={account.loaded ? (plan, time, volume, duration, projectId) => {
+              const projects = readProjects(accountId);
+              const existing = projects.find((project) => project.id === projectId && project.video.id === current.id);
+              if (projectId && !existing) throw new Error("Project was deleted");
+              const project = existing ?? {
+                id: crypto.randomUUID(), name: defaultProjectName(current, projects),
+                video: { ...current, durationSec: duration || current.durationSec },
+                owner: accountId, time, volume,
+              };
+              storeProject({ ...project, plan, updated: Date.now() });
+              refreshProjects((revision) => revision + 1);
+              return project.id;
+            } : undefined}
             onEnded={() => step(1, false)}
+            onPrevious={() => step(-1, false)}
+            onNext={() => step(1, false)}
             enableFocusRange={randomDanceSessionActive}
             focusRange={focusRange}
             onFocusRangeEnd={() => step(1, false)}
             loopOne={!!source && mode === "single"}
             highlights={auto.segments}
             onHighlightsChange={auto.saveEdits}
-            videoFooter={
+            videoFooter={source ? (
               <div className="video-footer-actions">
-                <button type="button" onClick={() => addToPlaylist(current)}>+ playlist</button>
-                <HeartButton liked={pl.likedIds.has(current.id)} onClick={() => pl.toggleLike(current)} />
-                {source && <>
                   <button type="button" onClick={() => step(-1, false)}>⏮ ก่อนหน้า</button>
                   <button type="button" onClick={() => step(1, false)}>ถัดไป ⏭</button>
                   <small className="video-source-note">กำลังเล่นจาก “{source.name}”</small>
                   <span className={"play-mode-pill " + (mode === "random-dance" ? "is-random" : "")}>{mode === "random-dance" ? tr("RANDOM DANCE", "สุ่มเต้น") : th ? ({ sequential: "วนซ้ำแบบเรียง", shuffle: "วนซ้ำแบบสุ่ม", single: "วนซ้ำคลิปเดียว" } as const)[mode] : ({ sequential: "Repeat in order", shuffle: "Shuffle repeat", single: "Repeat one" } as const)[mode]}</span>
-                </>}
               </div>
-            }
-            videoInfo={<VideoInfo videoId={current.id} fallbackTitle={current.title} fallbackChannel={current.channel} language={displayLanguage} />}
+            ) : undefined}
+            videoInfo={<VideoInfo videoId={current.id} fallbackTitle={current.title} fallbackChannel={current.channel} language={displayLanguage}
+              actions={<div className="video-info-feedback-actions">
+                {hasAccount && <>
+                  <HeartButton liked={pl.likedIds.has(current.id)} onClick={() => pl.toggleLike(current)} />
+                  <button type="button" className="video-info-action-button" onClick={() => addToPlaylist(current)} aria-label={tr("Add to playlist", "เพิ่มเข้าเพลย์ลิสต์")} title={tr("Add to playlist", "เพิ่มเข้าเพลย์ลิสต์")}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13M4 10h13M4 15h8M19 14v7m-3.5-3.5h7" /></svg>
+                  </button>
+                </>}
+                <ReportButton videoId={current.id} language={displayLanguage} compact />
+                <AnalysisActions videoId={current.id} language={displayLanguage} compact />
+              </div>}
+            />}
           /></div>
           </div>
           {!isTutorial && <>
@@ -732,30 +964,11 @@ export default function Page() {
         </section>
       )}
 
-      {activeView === "account" && <>
-        <section className="account-page" aria-labelledby="account-title">
-          <div className="account-art" aria-hidden="true">
-            <img src="/account-art.png" alt="" />
-          </div>
-          <div className="account-panel">
-            <span className="eyebrow">MUVERSE ACCOUNT</span>
-            <h1 id="account-title">{accountMode === "create" ? tr("JOIN THE DANCE.", "มาร่วมเต้นกัน") : accountMode === "reset" ? tr("RESET PASSWORD.", "ตั้งรหัสผ่านใหม่") : tr("WELCOME BACK.", "ยินดีต้อนรับกลับ")}</h1>
-            <p>{accountMode === "create" ? tr("Create an account to keep your favorite clips and practice sessions in one place.", "สร้างบัญชีเพื่อเก็บคลิปโปรดและเซสชันฝึกเต้นไว้ในที่เดียว") : accountMode === "reset" ? tr("Enter your email and we’ll help you get back into your account.", "กรอกอีเมลเพื่อกู้คืนการเข้าใช้บัญชี") : tr("Keep your favorite clips and practice sessions in one place.", "เก็บคลิปโปรดและเซสชันฝึกเต้นไว้ในที่เดียว")}</p>
-            <form className="account-form" onSubmit={(event) => { event.preventDefault(); setAccountNotice("Account sign-in is not connected to an authentication service yet."); }}>
-              <label className="sr-only" htmlFor="account-email">{tr("Email", "อีเมล")}</label>
-              <input id="account-email" type="email" autoComplete="email" placeholder={tr("Email", "อีเมล")} required />
-              {accountMode !== "reset" && <><label className="sr-only" htmlFor="account-password">{tr("Password", "รหัสผ่าน")}</label><input id="account-password" type="password" autoComplete={accountMode === "create" ? "new-password" : "current-password"} placeholder={tr("Password", "รหัสผ่าน")} required /></>}
-              {accountMode === "login" && <button className="account-link account-forgot" type="button" onClick={() => { setAccountMode("reset"); setAccountNotice(""); }}>{tr("Forgot password?", "ลืมรหัสผ่าน?")}</button>}
-              <button className="account-submit" type="submit">{accountMode === "create" ? tr("Create account", "สร้างบัญชี") : accountMode === "reset" ? tr("Send reset link", "ส่งลิงก์ตั้งรหัสผ่านใหม่") : tr("Log in", "เข้าสู่ระบบ")}</button>
-            </form>
-            <div className="account-divider"><span />{accountMode === "reset" ? tr("or return to log in", "หรือกลับไปเข้าสู่ระบบ") : tr("or log in with", "หรือเข้าสู่ระบบด้วย")}<span /></div>
-            {accountMode !== "reset" && <button className="account-google" type="button" onClick={() => setAccountNotice("Google sign-in is not connected to an authentication service yet.")}><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 20.1H42V20H24v8h11.3A12 12 0 0 1 24 36a12 12 0 1 1 8-20.9l5.7-5.7A20 20 0 1 0 44 24c0-1.3-.1-2.6-.4-3.9Z"/><path fill="#34A853" d="M6.3 14.7 13 19.6A12 12 0 0 1 32 15l5.7-5.7A20 20 0 0 0 6.3 14.7Z"/><path fill="#FBBC05" d="M24 44c5.4 0 10.3-2 13.7-5.4l-6.3-5.3A12 12 0 0 1 13 28.4l-6.8 5.2A20 20 0 0 0 24 44Z"/><path fill="#EA4335" d="M6.2 33.6 13 28.4a12 12 0 0 1 0-8.8l-6.7-4.9a20 20 0 0 0-.1 18.9Z"/></svg>Continue with Google</button>}
-            <button className="account-create" type="button" onClick={() => { setAccountMode(accountMode === "login" ? "create" : "login"); setAccountNotice(""); }}>{accountMode === "login" ? tr("Create an account", "สร้างบัญชี") : tr("Back to log in", "กลับไปเข้าสู่ระบบ")}</button>
-            {accountMode === "reset" && <button className="account-link account-back" type="button" onClick={() => { setAccountMode("login"); setAccountNotice(""); }}>{tr("Back to log in", "กลับไปเข้าสู่ระบบ")}</button>}
-            {accountNotice && <p className="account-notice" role="status">{accountNotice}</p>}
-          </div>
-        </section>
-      </>}
+      {activeView === "practice" && current && !practiceSearchMode && sourceId === null && (
+        <PracticeRecommendations key={current.id} current={current} language={displayLanguage} likedIds={pl.likedIds}
+          candidates={[...(practiceSearchClips.current.get(current.id) ?? []), ...PRACTICE_DISCOVERY]}
+          onPlay={playDiscoveredClip} onToggleLike={hasAccount ? pl.toggleLike : undefined} />
+      )}
 
       {activeView === "random" && randomPickerMode && !playlistDetailOpen && <section className="random-landing content-section">
         <div className="random-landing-heading">
@@ -763,6 +976,7 @@ export default function Page() {
           <h1>{tr("RANDOM DANCE.", "เต้นแบบสุ่ม")}</h1>
           <p>{tr("Choose a playlist to start your random dance session.", "เลือกเพลย์ลิสต์เพื่อเริ่มเซสชันเต้นแบบสุ่ม")}</p>
         </div>
+        {hasAccount && <>
         <div className="random-section-heading">
           <h2>{tr("My Playlists", "เพลย์ลิสต์ของฉัน")}</h2>
           <button type="button" className="random-view-all" onClick={() => navigate("playlists")}>{tr("View all", "ดูทั้งหมด")} <span aria-hidden="true">→</span></button>
@@ -785,6 +999,7 @@ export default function Page() {
           })}
           {!pl.playlists.some((playlist) => playlist.items.length > 0) && <p className="random-empty">{tr("Add clips to a playlist to start a Random Dance session.", "เพิ่มคลิปลงเพลย์ลิสต์เพื่อเริ่มเซสชันเต้นแบบสุ่ม")}</p>}
         </div>
+        </>}
         <div className="random-section-heading random-recommended-heading"><h2>{tr("Recommended", "แนะนำ")}</h2></div>
         <div className="random-playlist-grid random-recommended-grid">
           {[
@@ -805,17 +1020,25 @@ export default function Page() {
       </section>}
 
       {(activeView === "playlists" || (activeView === "random" && playlistDetailOpen)) && <section id="playlists" className="content-section playlist-section">
-      <div className="section-heading"><div><span className="eyebrow">{activeView === "random" ? tr("RANDOM DANCE", "สุ่มเต้น") : tr("YOUR COLLECTION", "คอลเลกชันของคุณ")}</span><h2>{activeView === "random" ? tr("Choose a Playlist", "เลือกเพลย์ลิสต์") : tr("My Playlists", "เพลย์ลิสต์ของฉัน")}</h2></div>{activeView === "random" ? <span className="section-side-note">{tr("Choose a playlist to start a Random Dance session.", "เลือกเพลย์ลิสต์เพื่อเริ่มเซสชันเต้นแบบสุ่ม")}</span> : <button className="playlist-create-trigger" type="button" onClick={() => setCreatePlaylistOpen(true)}>{tr("Create playlist", "สร้างเพลย์ลิสต์")}</button>}</div>
+      <div className="section-heading">
+        <div>
+          {activeView === "random" && <span className="eyebrow">{tr("RANDOM DANCE", "สุ่มเต้น")}</span>}
+          {activeView === "playlists" && hasAccount && <span className="eyebrow">{tr("YOUR COLLECTION", "คอลเลกชันของคุณ")}</span>}
+          <h2>{activeView === "random" ? tr("Choose a Playlist", "เลือกเพลย์ลิสต์") : hasAccount ? tr("My Playlists", "เพลย์ลิสต์ของฉัน") : tr("Recommended Playlists", "เพลย์ลิสต์แนะนำ")}</h2>
+        </div>
+        {activeView === "random" && <span className="section-side-note">{tr("Choose a playlist to start a Random Dance session.", "เลือกเพลย์ลิสต์เพื่อเริ่มเซสชันเต้นแบบสุ่ม")}</span>}
+        {activeView === "playlists" && hasAccount && <button className="playlist-create-trigger" type="button" onClick={() => setCreatePlaylistOpen(true)}>{tr("Create playlist", "สร้างเพลย์ลิสต์")}</button>}
+      </div>
       <PlaylistPanel
         language={displayLanguage}
         key={`pl-${homeKey}-${activeView}`}
-        playlists={pl.playlists}
+        playlists={hasAccount ? pl.playlists : BUILT_IN_RECOMMENDED}
         selected={selected}
-        readOnly={!!selected?.id.startsWith("recommended:")}
+        readOnly={!hasAccount || !!selected?.id.startsWith("recommended:")}
         playingId={activeView === "random" ? undefined : current?.id}
         playingFromSelected={false}
         likedIds={pl.likedIds}
-        onToggleLike={pl.toggleLike}
+        onToggleLike={hasAccount ? pl.toggleLike : undefined}
         mode={mode}
         onModeChange={(nextMode) => changeMode(nextMode, false)}
         onExitPlaylist={() => { if (activeView !== "random" && mode === "random-dance") changeMode("sequential"); }}
@@ -843,10 +1066,10 @@ export default function Page() {
       {mode === "random-dance" && activeView === "random" && playlistDetailOpen && selected && <p className="random-status"><span className="status-pulse" /> {th ? `โหมดสุ่มเต้น: พร้อมเล่น ${randomDanceEligibleCount}/${selected.items.length} คลิปที่บันทึกไฮไลท์และฟอร์เมชันแล้ว · จะสุ่มให้ครบก่อนเริ่มวนรอบใหม่` : `Random Dance: ${randomDanceEligibleCount}/${selected.items.length} eligible clips · shuffled before repeating`}</p>}
       </section>}
 
-      {activeView === "practice" && (practiceSearchMode || !current) && <section id="discover" className={`content-section discover-section${practiceSearchQuery !== null ? " has-practice-results" : ""}`}>
-      <div className="section-heading"><div><span className="eyebrow">{tr("DISCOVER YOUR NEXT PRACTICE", "ค้นหาคลิปฝึกเต้นถัดไป")}</span><h2>{tr("Find a Dance Video", "ค้นหาวิดีโอเต้น")}</h2></div><span className="section-side-note">{tr("Search by song, artist, or dance move", "ค้นหาจากเพลง ศิลปิน หรือท่าเต้น")}</span></div>
-      <div id="practice-search-results-host" />
-      {!practiceSearchQuery && <p className="empty-practice">{tr("Choose a dance video to practice. Search above or open one of your playlists.", "เลือกวิดีโอเต้นเพื่อฝึก ค้นหาด้านบนหรือเปิดจากเพลย์ลิสต์ของคุณ")}</p>}
+      {isPracticeCatalog && <section id="discover" className="practice-catalog" aria-labelledby="practice-catalog-title">
+        <h1 id="practice-catalog-title">{tr("Dance Practice", "ฝึกเต้น")}</h1>
+        <p className="practice-catalog-intro">{tr("Find your next move. Choose a clip to start practicing.", "เลือกคลิปแล้วเริ่มฝึกเต้นได้เลย")}</p>
+        <div id="practice-search-results-host" />
       </section>}
 
       {createPlaylistOpen && (
@@ -919,7 +1142,7 @@ export default function Page() {
         </div>
       )}
       <nav className="bottom-nav" aria-label={tr("Main navigation", "เมนูหลัก")}>
-        {([["home", tr("Home", "หน้าหลัก")], ["random", tr("Random Dance", "สุ่มเต้น")], ["practice", tr("Practice", "ฝึกเต้น")], ["playlists", tr("Playlists", "เพลย์ลิสต์")], ["account", tr("Account", "บัญชี")]] as const).map(([view, label]) => <button type="button" key={view} className={activeView === view ? "active" : ""} onClick={() => navigate(view)} aria-current={activeView === view ? "page" : undefined}><span aria-hidden="true"><NavIcon name={view} /></span><small>{label}</small></button>)}
+        {([["home", tr("Home", "หน้าหลัก")], ["random", tr("Random Dance", "สุ่มเต้น")], ["practice", tr("Practice", "ฝึกเต้น")], ["formation-studio", tr("Formation Studio", "สตูดิโอฟอร์เมชัน")], ["playlists", tr("Playlists", "เพลย์ลิสต์")]] as const).map(([view, label]) => <button type="button" key={view} className={activeView === view ? "active" : ""} onClick={() => navigate(view)} aria-current={activeView === view ? "page" : undefined}><span aria-hidden="true"><NavIcon name={view} /></span><small>{label}</small></button>)}
       </nav>
     </main>
   );

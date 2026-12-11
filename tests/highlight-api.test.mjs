@@ -1,6 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
 import { NextRequest } from 'next/server.js';
 
@@ -13,8 +14,14 @@ function compile(path, replacements) {
 }
 const analysis = new URL('../lib/highlight-analysis.ts', import.meta.url).href;
 const sources = compile('../lib/highlight-sources.ts', { './highlight-analysis': analysis });
-const route = compile('../app/api/youtube/highlights/route.ts', {
+const mockModule = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+const metadata = compile('../lib/highlight-metadata.ts', {
   '@/lib/highlight-analysis': analysis, '@/lib/highlight-sources': sources,
+});
+const route = compile('../app/api/youtube/highlights/route.ts', {
+  '@/lib/highlight-metadata': metadata,
+  '@/lib/analysis-store': mockModule('export const getFinalHighlights = () => null; export const recordHighlightMetadata = () => {}; export const finishAutomaticHighlights = () => {};'),
+  '@/lib/session': mockModule('export const sameOrigin = () => true;'),
   'next/server': new URL('../node_modules/next/server.js', import.meta.url).href,
 });
 const { GET } = await import(route);
@@ -30,6 +37,53 @@ const request = (query = 'v=anyClip0001') => GET(new NextRequest('http://example
 const pattern = ['Dance in your own way', 'RUDE!', 'Nothing can stop us now', 'We are moving together', 'Keep the music going', 'We will dance forever'];
 const lyrics = [0, 60, 120].flatMap((start) => pattern.map((text, i) => `[${Math.floor((start + i * 3) / 60)}:${String((start + i * 3) % 60).padStart(2, '0')}]${text}`).concat(`[${Math.floor((start + 18) / 60)}:${String((start + 18) % 60).padStart(2, '0')}]unique verse ${start}`)).join('\n');
 const record = { trackName: 'New Song', artistName: 'Some Artist', duration: 200, syncedLyrics: lyrics };
+
+test('playlist prefetch publishes a shared highlight without opening the video', async () => {
+  const schema = new URL('../lib/schema.ts', import.meta.url).href;
+  const sqlite = new URL('../node_modules/better-sqlite3/lib/index.js', import.meta.url).href;
+  const db = mockModule(`import Database from ${JSON.stringify(sqlite)};
+    import { SCHEMA } from ${JSON.stringify(schema)};
+    export const db = new Database(':memory:'); db.exec(SCHEMA);`);
+  const audioHighlights = new URL('../lib/audio-highlights.ts', import.meta.url).href;
+  const store = compile('../lib/analysis-store.ts', { './db': db, './audio-highlights': audioHighlights });
+  const worker = compile('../lib/audio-worker.ts', { '@/lib/analysis-store': store, '@/lib/audio-highlights': audioHighlights });
+  const queue = compile('../lib/analysis-prefetch.ts', {
+    '@/lib/analysis-store': store, '@/lib/audio-worker': worker, '@/lib/highlight-metadata': metadata,
+  });
+  const { POST } = await import(compile('../app/api/analysis/prefetch/route.ts', {
+    'next/server': new URL('../node_modules/next/server.js', import.meta.url).href,
+    '@/lib/analysis-store': store, '@/lib/analysis-prefetch': queue,
+    '@/lib/session': mockModule('export const sameOrigin = () => true; export const currentUser = () => ({ id: 1 });'),
+  }));
+  const { getFinalHighlights, getMainMetronome } = await import(store);
+  const previousWorkerUrl = process.env.AUDIO_ANALYSIS_URL;
+  process.env.AUDIO_ANALYSIS_URL = 'http://127.0.0.1:8765';
+  const videoId = 'prefetch001';
+  try {
+    globalThis.fetch = async (url) => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith('/videos')) return respond(snippet(chapterText));
+      if (pathname.endsWith('/commentThreads')) return respond({ items: [] });
+      if (pathname === '/api/search') return respond([]);
+      if (pathname === '/health') return respond({ status: 'ok', engine: 'fast', version: 'fixture' });
+      assert.equal(pathname, `/jobs/${videoId}`);
+      return respond({ status: 'ready', engine: 'fast', tempo: { bpm: 110, firstBeatSec: 0.5 },
+        segments: [{ start: 20, end: 42, label: 'chorus' }] });
+    };
+    const enqueue = () => POST(new NextRequest('http://localhost/api/analysis/prefetch', {
+      method: 'POST', body: JSON.stringify({ videoId }),
+    }));
+    assert.equal(getFinalHighlights(videoId), null);
+    assert.deepEqual(await (await enqueue()).json(), { status: 'queued' });
+    for (let i = 0; i < 100 && !getFinalHighlights(videoId); i++) await delay(10);
+    assert.deepEqual(getFinalHighlights(videoId)?.map((segment) => segment.start), [20, 70]);
+    assert.deepEqual(getMainMetronome([videoId])[videoId], { bpm: 110, offsetSec: 0.5 });
+    assert.deepEqual(await (await enqueue()).json(), { status: 'cached' });
+  } finally {
+    if (previousWorkerUrl === undefined) delete process.env.AUDIO_ANALYSIS_URL;
+    else process.env.AUDIO_ANALYSIS_URL = previousWorkerUrl;
+  }
+});
 
 test('uploader hook chapters survive unavailable optional analysis sources', async () => {
   let calls = 0;

@@ -2,19 +2,24 @@
 // components/youtube-search.tsx
 // ช่องค้นหา + ตัวกรองประเภท (ทั้งหมด / เต้นตาม / สอนเต้น) + รายการผลลัพธ์
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import HeartButton from "@/components/heart-button";
 import { formatTime, type SearchMode, type VideoItem } from "@/lib/youtube";
+import { practiceSong } from "@/lib/practice-recommendations";
+import { practiceVideoType } from "@/lib/search/search-category";
 
 interface Props {
   language?: string;
+  inputRef?: Ref<HTMLInputElement>;
   inline?: boolean;
   inlineActive?: boolean;
   inlineResultsOnPage?: boolean;
+  browseVideos?: VideoItem[];
+  onOpenInlinePage?: (query: string) => void;
   onInlineQueryChange?: (query: string | null) => void;
   activeId?: string;
-  onSelect: (video: VideoItem) => void;
+  onSelect: (video: VideoItem, results: VideoItem[]) => void;
   /** กดปุ่ม “+ playlist” ที่ผลลัพธ์ */
   onAdd?: (video: VideoItem) => void;
   /** id คลิปที่กดหัวใจไว้แล้ว */
@@ -26,19 +31,48 @@ interface Props {
 const MODES: { value: SearchMode; label: string }[] = [
   { value: "all", label: "All" },
   { value: "follow", label: "Dance Performance" },
-  { value: "tutorial", label: "Practice" },
+  { value: "practice", label: "Practice" },
 ];
 
-export default function YouTubeSearch({ language = "English", inline = false, inlineActive = true, inlineResultsOnPage = false, onInlineQueryChange, activeId, onSelect, onAdd, likedIds, onToggleLike }: Props) {
+const PRACTICE_MODES = [
+  { value: "all", en: "All videos", th: "วิดีโอทั้งหมด" },
+  { value: "performance", en: "Performance Stage", th: "การแสดงบนเวที" },
+  { value: "practice", en: "Dance Practice", th: "ซ้อมเต้น" },
+] as const;
+
+const CLIP_LABELS = {
+  practice: ["Dance Practice", "ซ้อมเต้น"],
+  performance: ["Performance Stage", "การแสดงบนเวที"],
+  music: ["Music Video", "มิวสิกวิดีโอ"],
+} as const;
+
+const videoType = (video: VideoItem) => video.practiceType ?? practiceVideoType(video.title, video.id);
+
+export default function YouTubeSearch({ language = "English", inputRef, inline = false, inlineActive = true, inlineResultsOnPage = false, browseVideos = [], onOpenInlinePage, onInlineQueryChange, activeId, onSelect, onAdd, likedIds, onToggleLike }: Props) {
   const th = language === "ไทย";
+  const filterName = useId();
   const [query, setQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [mode, setMode] = useState<SearchMode>("all");
   const [results, setResults] = useState<VideoItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [inlineResultsTarget, setInlineResultsTarget] = useState<HTMLElement | null>(null);
-  const visibleResults = results;
+  const [shuffledBrowse, setShuffledBrowse] = useState<VideoItem[] | null>(null);
+  const showSearch = resultsOpen && (!inline || inlineActive);
+  const showBrowse = inlineResultsOnPage && !showSearch;
+  const visibleResults = showBrowse ? (shuffledBrowse ?? browseVideos).filter((video) => mode === "all" || videoType(video) === mode) : results;
+
+  useEffect(() => {
+    if (!inlineResultsOnPage) return;
+    const shuffled = [...browseVideos];
+    for (let index = shuffled.length - 1; index > 0; index--) {
+      const swap = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swap]] = [shuffled[swap], shuffled[index]];
+    }
+    setShuffledBrowse(shuffled);
+  }, [inlineResultsOnPage, browseVideos]);
 
   const rootRef = useRef<HTMLElement>(null);
   const inlineResultsTargetRef = useRef<HTMLElement | null>(null);
@@ -46,12 +80,13 @@ export default function YouTubeSearch({ language = "English", inline = false, in
   inlineResultsOnPageRef.current = inlineResultsOnPage;
   const request = useRef(0);
   const controller = useRef<AbortController | null>(null);
+  const lastSearch = useRef<string | null>(null);
   useEffect(() => {
     if (!inline) return;
     const target = document.getElementById("practice-search-results-host");
     inlineResultsTargetRef.current = target;
     setInlineResultsTarget(target);
-  }, [inline, inlineActive]);
+  }, [inline, inlineActive, inlineResultsOnPage]);
   const closeResults = useCallback(() => {
     setResultsOpen(false);
     onInlineQueryChange?.(null);
@@ -63,17 +98,6 @@ export default function YouTubeSearch({ language = "English", inline = false, in
     }
   }, [inline, onInlineQueryChange]);
   useEffect(() => () => controller.current?.abort(), []);
-
-  useEffect(() => {
-    if (!inline) return;
-    const onPopState = () => {
-      const activeQuery = window.history.state?.mv?.practiceSearchQuery ?? null;
-      setResultsOpen(Boolean(activeQuery));
-      onInlineQueryChange?.(activeQuery);
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [inline, onInlineQueryChange]);
 
   useEffect(() => {
     if (!resultsOpen || (inline && !inlineActive)) return;
@@ -96,18 +120,11 @@ export default function YouTubeSearch({ language = "English", inline = false, in
     };
   }, [resultsOpen, inline, inlineActive, closeResults]);
 
-  async function search(nextMode: SearchMode = mode) {
-    const q = query.trim();
-    if (!q) return;
+  const fetchSearchResults = useCallback(async (q: string, nextMode: SearchMode) => {
+    lastSearch.current = q;
+    setSubmittedQuery(q);
+    setMode(nextMode);
     setResultsOpen(true);
-    if (inline) {
-      onInlineQueryChange?.(q);
-      if (window.history.state?.mv) {
-        const nextState = { ...window.history.state, mv: { ...window.history.state.mv, practiceSearchQuery: q } };
-        if (window.history.state.mv.practiceSearchQuery) window.history.replaceState(nextState, "");
-        else window.history.pushState(nextState, "");
-      }
-    }
     const requestId = ++request.current;
     controller.current?.abort();
     const ac = new AbortController();
@@ -127,55 +144,97 @@ export default function YouTubeSearch({ language = "English", inline = false, in
     } finally {
       if (requestId === request.current) setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!inline) return;
+    const restoreSearch = () => {
+      const viewState = window.history.state?.mv;
+      const activeQuery = viewState?.practiceSearchQuery;
+      setResultsOpen(Boolean(activeQuery));
+      if (activeQuery) {
+        setQuery(activeQuery);
+        if (activeQuery !== lastSearch.current) void fetchSearchResults(activeQuery, "all");
+      } else if (viewState?.view === "home") {
+        setQuery("");
+      }
+    };
+    restoreSearch();
+    window.addEventListener("popstate", restoreSearch);
+    return () => window.removeEventListener("popstate", restoreSearch);
+  }, [inline, fetchSearchResults]);
+
+  function search(nextMode: SearchMode = onOpenInlinePage ? "all" : mode, q = query.trim()) {
+    if (!q) return;
+    if (onOpenInlinePage) {
+      onOpenInlinePage(q);
+    } else if (inline) {
+      onInlineQueryChange?.(q);
+      if (window.history.state?.mv) {
+        const nextState = { ...window.history.state, mv: { ...window.history.state.mv, practiceSearchQuery: q } };
+        if (window.history.state.mv.practiceSearchQuery) window.history.replaceState(nextState, "");
+        else window.history.pushState(nextState, "");
+      }
+    }
+    void fetchSearchResults(q, nextMode);
   }
 
-  const resultsPanel = resultsOpen && (!inline || inlineActive) ? <div className={inline ? (inlineResultsOnPage ? "practice-page-results" : "header-search-results practice-search-results") : "header-search-results"}>
-    {inline && <div className="practice-results-heading"><span className="eyebrow">{th ? "ผลการค้นหา" : "SEARCH RESULTS"}</span><p>{th ? `ผลลัพธ์สำหรับ “${query.trim()}”` : `Results for “${query.trim()}”`}</p></div>}
+  const resultsPanel = showSearch || showBrowse ? <div className={inline ? (inlineResultsOnPage ? "practice-page-results" : "header-search-results practice-search-results") : "header-search-results"}>
+    {inline && showSearch && <div className="practice-results-heading"><p>{th ? `ผลลัพธ์สำหรับ “${submittedQuery}”` : `Results for “${submittedQuery}”`}</p></div>}
     <div className={inline ? "practice-results-filters" : "header-search-results__top"}>
       <fieldset aria-label={th ? "ประเภทวิดีโอ" : "Video type"}>
-        {MODES.map((m) => (
+        {(inline ? PRACTICE_MODES.map((m) => ({ value: m.value, label: th ? m.th : m.en })) : MODES).map((m) => (
           <label key={m.value}>
             <input
               type="radio"
-              name="mode"
+              name={filterName}
               checked={mode === m.value}
               onChange={() => {
                 setMode(m.value);
-                if (results !== null || loading) search(m.value);
+                if (showSearch) void search(m.value, submittedQuery);
               }}
-            />{" "}{th ? ({ all: "ทั้งหมด", follow: "เต้นตาม", tutorial: "สอนเต้น" }[m.value]) : m.label}
+            />{" "}{!inline && th ? ({ all: "ทั้งหมด", follow: "เต้นตาม", practice: "ฝึกเต้น", tutorial: "สอนเต้น", performance: "การแสดงบนเวที", music: "มิวสิกวิดีโอ" }[m.value]) : m.label}
           </label>
         ))}
       </fieldset>
-      <button className="header-search-results__close" type="button" onClick={closeResults} aria-label={th ? "ปิดผลการค้นหา" : "Close search results"} title={th ? "ปิดผลการค้นหา" : "Close search results"}>×</button>
+      {showSearch && <button className="header-search-results__close" type="button" onClick={closeResults} aria-label={th ? "ปิดผลการค้นหา" : "Close search results"} title={th ? "ปิดผลการค้นหา" : "Close search results"}>×</button>}
     </div>
 
-    {loading && <p>{th ? "กำลังค้นหา…" : "Searching…"}</p>}
-    {error && <p role="alert">{error}</p>}
-    {!loading && visibleResults?.length === 0 && <p>{th ? "ไม่พบคลิปที่ตรงกับตัวกรองนี้ ลองเลือกประเภทอื่นหรือเปลี่ยนคำค้นหา" : "No videos match this filter. Try another category or search term."}</p>}
+    {showSearch && loading && <p role="status">{th ? "กำลังค้นหา…" : "Searching…"}</p>}
+    {showSearch && error && <p role="alert">{error}</p>}
+    {(showBrowse || !loading) && visibleResults?.length === 0 && <p>{showBrowse
+      ? (th ? "ค้นหาจากช่องด้านบนเพื่อดูคลิปประเภทนี้" : "Search above to find videos in this category.")
+      : (th ? "ไม่พบคลิปที่ตรงกับตัวกรองนี้ ลองเลือกประเภทอื่นหรือเปลี่ยนคำค้นหา" : "No videos match this filter. Try another category or search term.")}</p>}
 
     {onAdd && results && results.length > 0 && !inline && <p><small>{th ? "กด “+ playlist” แล้วเลือกเพลย์ลิสต์ที่จะเพิ่มคลิป" : 'Click “+ playlist” and choose where to add the clip.'}</small></p>}
 
     {inline && visibleResults && visibleResults.length > 0 && <ul className="practice-result-grid" style={{ listStyle: "none", padding: 0 }}>
-      {visibleResults.map((v) => <li className="practice-result-card" key={v.id}>
+      {visibleResults.map((v) => {
+        const type = videoType(v);
+        const song = showBrowse ? practiceSong(v) : null;
+        const title = song?.hasQuotedSong && song.artist && song.primary ? song.primary : v.title;
+        const typeLabel = type ? CLIP_LABELS[type][th ? 1 : 0] : null;
+        return <li className="practice-result-card" key={v.id}>
         <div className="practice-result-thumb">
-          <button className="practice-result-play" type="button" onClick={() => { onSelect(v); closeResults(); }} aria-label={`Play ${v.title}`}>
+          <button className="practice-result-play" type="button" onClick={() => { onSelect(v, visibleResults); if (!inlineResultsOnPage) closeResults(); }} aria-label={`${th ? "เล่น" : "Play"} ${v.title}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={v.thumbnail} alt="" loading="lazy" />
             <i aria-hidden="true">▶</i>
           </button>
           {onToggleLike && <span className="practice-result-heart"><HeartButton liked={likedIds?.has(v.id) ?? false} onClick={() => onToggleLike(v)} /></span>}
         </div>
-        <div className="practice-result-info"><strong className="youtube-origin" title={v.title}>{v.title}</strong><small className="youtube-origin">{v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small>
-          {onAdd && <button type="button" onClick={() => onAdd(v)}>+ playlist</button>}
+        <div className="practice-result-info"><strong className="youtube-origin" title={v.title}>{title}</strong><small className="youtube-origin">{title !== v.title && song ? song.artist : v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small>
+          {showBrowse && typeLabel && <span className="practice-result-type">{typeLabel}</span>}
+          {onAdd && <button type="button" onClick={() => onAdd(v)}>{th ? "+ เพลย์ลิสต์" : "+ playlist"}</button>}
         </div>
-      </li>)}
+      </li>;
+      })}
     </ul>}
 
     {!inline && results && results.length > 0 && <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.5rem" }}>
       {results.map((v) => (
         <li key={v.id} style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
-          <button type="button" onClick={() => { onSelect(v); setResultsOpen(false); }} style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start", textAlign: "left", flex: 1, fontWeight: v.id === activeId ? 700 : 400 }}>
+          <button type="button" onClick={() => { onSelect(v, visibleResults ?? [v]); setResultsOpen(false); }} style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start", textAlign: "left", flex: 1, fontWeight: v.id === activeId ? 700 : 400 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={v.thumbnail} alt="" width={120} height={68} loading="lazy" />
             <span className="youtube-origin">{v.title}<br /><small>{v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small></span>
@@ -196,6 +255,7 @@ export default function YouTubeSearch({ language = "English", inline = false, in
         }}
       >
         <input
+          ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(event) => {
@@ -213,7 +273,7 @@ export default function YouTubeSearch({ language = "English", inline = false, in
       </form>
 
       {(!inline || !inlineResultsOnPage) && resultsPanel}
-      {inline && inlineResultsOnPage && inlineActive && inlineResultsTarget && resultsPanel && createPortal(resultsPanel, inlineResultsTarget)}
+      {inline && inlineResultsOnPage && inlineResultsTarget && resultsPanel && createPortal(resultsPanel, inlineResultsTarget)}
     </section>
   );
 }

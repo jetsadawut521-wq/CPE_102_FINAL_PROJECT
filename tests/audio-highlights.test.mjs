@@ -37,12 +37,36 @@ test('audio replaces lyric chorus but retains non-overlapping explicit dance bre
   assert.deepEqual(combineAudioHighlights(metadata, audio).map(s => s.start), [62, 119]);
 });
 
-let code = ts.transpileModule(fs.readFileSync(new URL('../app/api/youtube/audio-highlights/route.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2017 },
-}).outputText;
-code = code.replaceAll('"@/lib/audio-highlights"', JSON.stringify(new URL('../lib/audio-highlights.ts', import.meta.url).href))
-  .replaceAll('"next/server"', JSON.stringify(new URL('../node_modules/next/server.js', import.meta.url).href));
-const { GET } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+function compile(file, imports) {
+  let code = ts.transpileModule(fs.readFileSync(new URL(file, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2017 },
+  }).outputText;
+  for (const [key, value] of Object.entries(imports)) {
+    code = code.replaceAll(JSON.stringify(key), JSON.stringify(value));
+  }
+  return asModule(code);
+}
+const asModule = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
+const store = asModule(`
+  export const getMainMetronome = () => ({ sharedDemo1: { bpm: 110, offsetSec: 0.414 } });
+  export const readWorkerCache = () => null;
+  export const saveFirstMetronome = () => {};
+  export const writeWorkerCache = () => {};
+  export const finishAutomaticHighlights = () => {};
+`);
+const worker = compile('../lib/audio-worker.ts', {
+  '@/lib/audio-highlights': new URL('../lib/audio-highlights.ts', import.meta.url).href,
+  '@/lib/analysis-store': store,
+});
+const { GET } = await import(compile('../app/api/youtube/audio-highlights/route.ts', {
+  'next/server': new URL('../node_modules/next/server.js', import.meta.url).href,
+  '@/lib/audio-worker': worker,
+  '@/lib/analysis-store': store,
+}));
+test('the auto metronome uses the main tempo without requesting another worker job', async () => {
+  const response = await GET(new NextRequest('http://localhost/api/youtube/audio-highlights?v=sharedDemo1&tempo=1'));
+  assert.deepEqual(await response.json(), { status: 'ready', tempo: { bpm: 110, firstBeatSec: 0.414 } });
+});
 const savedFetch = globalThis.fetch;
 const savedUrl = process.env.AUDIO_ANALYSIS_URL;
 const savedToken = process.env.AUDIO_ANALYSIS_TOKEN;

@@ -4,19 +4,27 @@
 // เล่น/หยุด, Seekbar, แตะสองครั้งข้าม/ย้อน 10 วิ, ปรับเสียง (จำค่าไว้), กลับด้านซ้าย-ขวา,
 // คีย์ลัด (Space / ← → / ↑ ↓), เต็มจอ
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { YT_STATE, formatTime, loadYouTubeApi, type YTEvent, type YTPlayer } from "@/lib/youtube";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { YT_STATE, formatTime, loadYouTubeApi, youtubePlaybackStart, type YTEvent, type YTPlayer } from "@/lib/youtube";
 import type { AutoSegment } from "@/lib/highlight-analysis";
-import { readSavedFormations, readStageCalibration, saveFormations, saveStageCalibration,
-  type FormationPoint as SavedFormationPoint, type FormationSnapshot as SavedFormationSnapshot, type StageCorner as SavedStageCorner } from "@/lib/analysis-storage";
+import { cacheOriginalFormations, readAnalysisPlan, readSavedFormations, readStageCalibration, saveAnalysisPlan, saveStageCalibration,
+  type FormationSnapshot as SavedFormationSnapshot, type StageCorner as SavedStageCorner } from "@/lib/analysis-storage";
+import { FORMATION_COLORS, fitFormationPlanToVideo, sectionAt, seedFormationPlan, type FormationSection } from "@/lib/formation-plan";
+import MetronomePanel from "@/components/metronome-panel";
 import "./youtube-player.css";
 
 interface Props {
   language?: string;
   videoId: string;
+  videoTitle?: string;
   showAnalysisTools?: boolean;
+  formationProjects?: { id: string; name: string; plan: FormationSection[] }[];
+  onSaveFormationProject?: (plan: FormationSection[], time: number, volume: number, duration: number, projectId?: string) => string;
+  onOpenFormationStudio?: (time: number, volume: number, duration: number, projectId?: string | null, copyFromCurrent?: boolean) => void;
   autoPlay?: boolean;
   onEnded?: () => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
   onError?: (code: number) => void; // รหัส error จาก YouTube (เช่น 101/150 = ฝังไม่ได้)
   loopOne?: boolean; // เล่นคลิปนี้ซ้ำไปเรื่อย ๆ: จบแล้วเริ่มใหม่เองและไม่เรียก onEnded
   highlights?: AutoSegment[]; // ท่อนยอดนิยมที่ระบบวิเคราะห์ให้ แสดงบนแถบกรอ (ว่าง = ไม่แสดง)
@@ -29,6 +37,27 @@ interface Props {
 }
 
 const NO_HIGHLIGHTS: AutoSegment[] = [];
+const FORMATION_UNDO_LIMIT = 80;
+type FormationEdit = {
+  sections: FormationSection[];
+  projectId?: string;
+  saveToClip: boolean;
+  sectionId: string;
+  pointIndex: number | null;
+  past: FormationSection[][];
+  group?: number;
+};
+
+function recordFormationEdit(edit: FormationEdit, sections: FormationSection[], group?: number): FormationEdit {
+  return {
+    ...edit,
+    sections,
+    group,
+    past: group !== undefined && edit.group === group
+      ? edit.past : [...edit.past, edit.sections].slice(-FORMATION_UNDO_LIMIT),
+  };
+}
+
 const WAVEFORM_BARS = Array.from({ length: 64 }, (_, index) =>
   Math.round(20 + Math.abs(Math.sin(index * 1.37) * Math.sin(index * 0.21 + 1)) * 76),
 );
@@ -61,16 +90,14 @@ function isTextEntry(el: EventTarget | null): boolean {
 type FlashState = { text: string; pos: "left" | "right" | "center" };
 type HighlightDrag = { index: number; pointerId: number; edge: "start" | "end" | "move"; originX: number; start: number; end: number };
 type HighlightRange = { index: number; start: number; end: number };
-type FormationPoint = Omit<SavedFormationPoint, "color"> & { color: string };
 type FormationSnapshot = SavedFormationSnapshot;
 type StageCorner = SavedStageCorner;
-const FORMATION_COLORS = ["#ffe600", "#ff5b9a", "#4de1ff", "#a78bfa", "#ff9f43", "#68e39a", "#ff6b6b", "#5eead4", "#c084fc", "#facc15"];
 const DEFAULT_CALIBRATION: StageCorner[] = [
   { x: 0.18, y: 0.34 }, { x: 0.82, y: 0.34 },
   { x: 0.82, y: 0.82 }, { x: 0.18, y: 0.82 },
 ];
 
-export default function YouTubePlayer({ language = "English", videoId, showAnalysisTools = true, autoPlay = true, onEnded, onError, loopOne = false, highlights = NO_HIGHLIGHTS,
+export default function YouTubePlayer({ language = "English", videoId, videoTitle, showAnalysisTools = true, formationProjects = [], onSaveFormationProject, onOpenFormationStudio, autoPlay = true, onEnded, onPrevious, onNext, onError, loopOne = false, highlights = NO_HIGHLIGHTS,
   onHighlightsChange, enableFocusRange = false, focusRange, onFocusRangeEnd, videoInfo, videoFooter }: Props) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => th ? thai : english;
@@ -92,6 +119,8 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   const [activeHl, setActiveHl] = useState<number | null>(null); // ท่อนที่ผู้ใช้เลือกอยู่
   const [loopHl, setLoopHl] = useState(false); // วนซ้ำเฉพาะท่อนที่เลือก
   const [highlightRangePreview, setHighlightRangePreview] = useState<HighlightRange | null>(null);
+  const [highlightDraft, setHighlightDraft] = useState<HighlightDraft[] | null>(null);
+  const waveformHighlights = highlightDraft?.map(toHighlightSegment) ?? highlights;
   const [showPracticePanel, setShowPracticePanel] = useState(true);
 
   const onErrorRef = useRef(onError);
@@ -106,6 +135,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   const countdownAudioRef = useRef<AudioContext | null>(null);
   const rateRef = useRef(1);
   const volumeRef = useRef(DEFAULT_VOLUME); // ค่าเสียงล่าสุด ใช้ได้ใน callback ของ YouTube โดยไม่ติดค่าเก่า
+  const previousVolumeRef = useRef(DEFAULT_VOLUME);
   const lastTap = useRef<{ side: "left" | "right"; at: number; timer?: number } | null>(null);
   const flashTimer = useRef<number | undefined>(undefined);
 
@@ -115,7 +145,9 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [focusCountdown, setFocusCountdown] = useState<number | null>(null);
-  const [seeking, setSeeking] = useState(false);
+  const seekDragging = useRef(false);
+  const pendingVideoSeek = useRef<{ time: number; until: number } | null>(null);
+  const [seekVersion, setSeekVersion] = useState(0);
 
   // Beep once whenever the visible Random Dance countdown changes (3, 2, 1).
   useEffect(() => {
@@ -161,17 +193,24 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   const formationAbortRef = useRef<AbortController | null>(null);
   const [formationStatus, setFormationStatus] = useState<"off" | "loading" | "running" | "ready" | "error">("off");
   const [formationError, setFormationError] = useState<string | null>(null);
-  const [formationPoints, setFormationPoints] = useState<FormationPoint[]>([]);
   const [formationTimeline, setFormationTimeline] = useState<FormationSnapshot[]>([]);
   const [formationStage, setFormationStage] = useState<string | null>(null);
   const [calibrationArmed, setCalibrationArmed] = useState(false);
   const [calibrationDraft, setCalibrationDraft] = useState<StageCorner[]>([]);
   const [stageCorners, setStageCorners] = useState<StageCorner[]>([]);
-  const [editingFormation, setEditingFormation] = useState(false);
-  const [selectedFormationIndex, setSelectedFormationIndex] = useState(0);
-  const [formationDirty, setFormationDirty] = useState(false);
-  const draggingPointRef = useRef<number | null>(null);
+  const [formationPlan, setFormationPlan] = useState<FormationSection[] | null>(null);
+  const [showFormationPlan, setShowFormationPlan] = useState(true);
+  const [formationProjectId, setFormationProjectId] = useState("");
+  const studioPickerRef = useRef<HTMLDialogElement>(null);
+  const [choosingProjectStart, setChoosingProjectStart] = useState(false);
+  const projectChoicesId = useId();
+  const projectChoicesRef = useRef<HTMLDivElement>(null);
+  const projectChoicesTrigger = useRef<HTMLButtonElement>(null);
+  const [formationEdit, setFormationEdit] = useState<FormationEdit | null>(null);
+  const formationUndoGroup = useRef(0);
+  const [formationSaveError, setFormationSaveError] = useState(false);
   const draggingCornerRef = useRef<number | null>(null);
+
 
   useEffect(() => {
     onEndedRef.current = onEnded;
@@ -186,6 +225,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   // เปลี่ยนคลิป: ล้างท่อนที่เลือกไว้
   useEffect(() => {
     setActiveHl(null);
+    setHighlightDraft(null);
     activeHlRef.current = null;
     loopHlRef.current = false;
     setLoopHl(false);
@@ -200,7 +240,8 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   }, [activeHl, highlights]);
 
   useEffect(() => {
-    setFormationPoints([]);
+    seekDragging.current = false;
+    pendingVideoSeek.current = null;
     const saved = readSavedFormations(videoId);
     const corners = readStageCalibration(videoId);
     setFormationTimeline(saved ?? []);
@@ -210,32 +251,159 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     setCalibrationArmed(false);
     setCalibrationDraft([]);
     setStageCorners(corners ?? []);
-    setEditingFormation(false);
-    setFormationDirty(false);
-    setSelectedFormationIndex(0);
+    setFormationPlan(readAnalysisPlan(videoId));
+    setShowFormationPlan(true);
+    setFormationProjectId("");
+    studioPickerRef.current?.close();
+    projectChoicesRef.current?.hidePopover();
+    setFormationEdit(null);
+    setFormationSaveError(false);
     formationAbortRef.current?.abort();
     formationAbortRef.current = null;
   }, [videoId]);
 
   useEffect(() => {
-    if (formationStatus !== "ready" || formationTimeline.length === 0) return;
-    let snapshot: FormationSnapshot | undefined;
-    let snapshotIndex = -1;
-    for (let index = 0; index < formationTimeline.length; index++) {
-      const item = formationTimeline[index];
-      if (item.time > time) break;
-      snapshot = item;
-      snapshotIndex = index;
+    function onAnalysisSynced(event: Event) {
+      const ids = (event as CustomEvent<string[]>).detail;
+      if (!ids.includes(videoId) || formationAbortRef.current) return;
+      const saved = readSavedFormations(videoId);
+      setFormationTimeline(saved ?? []);
+      setFormationStatus(saved?.length ? "ready" : "off");
+      setFormationPlan(readAnalysisPlan(videoId));
+      if (!calibrationArmed) setStageCorners(readStageCalibration(videoId) ?? []);
     }
-    if (!editingFormation && snapshotIndex >= 0) setSelectedFormationIndex(snapshotIndex);
-    setFormationPoints(snapshot?.points.map((point) => ({
-      x: point.x,
-      y: point.y,
-      color: FORMATION_COLORS[point.color % FORMATION_COLORS.length],
-      name: point.name,
-      track_id: point.track_id,
-    })) ?? []);
-  }, [time, formationTimeline, formationStatus, editingFormation]);
+    window.addEventListener("muverse:analysis-synced", onAnalysisSynced);
+    return () => window.removeEventListener("muverse:analysis-synced", onAnalysisSynced);
+  }, [videoId, calibrationArmed]);
+
+  const selectedFormationProject = formationProjects.find((project) => project.id === formationProjectId);
+  const savedFormationPlan = selectedFormationProject?.plan ?? (showFormationPlan ? formationPlan : null);
+  const hasFormation = Boolean(formationTimeline.length || savedFormationPlan?.length);
+  const analyzingFormation = formationStatus === "loading" || formationStatus === "running";
+  const formationProgress = formationStage === "downloading" ? tr("Preparing the video…", "กำลังเตรียมวิดีโอ…")
+    : formationStage === "extracting-frames" ? tr("Selecting sample frames…", "กำลังเลือกเฟรมตัวอย่าง…")
+    : formationStage === "projecting-floor" ? tr("Mapping dancer positions…", "กำลังแปลงตำแหน่งนักเต้นลงบนแผนผัง…")
+    : tr("Detecting dancer positions…", "กำลังตรวจจับตำแหน่งนักเต้น…");
+  const visiblePlan = formationEdit?.sections ?? savedFormationPlan;
+  const plannedSection = formationEdit
+    ? formationEdit.sections.find((section) => section.id === formationEdit.sectionId)
+    : visiblePlan ? sectionAt(visiblePlan, time) : undefined;
+  const analysisIndex = formationTimeline.findLastIndex((item) => item.time <= time);
+  const previewPoints = visiblePlan ? plannedSection?.points : formationTimeline[analysisIndex]?.points;
+  const formationPoints = previewPoints ?? [];
+  const selectedDancer = formationEdit?.pointIndex != null ? formationPoints[formationEdit.pointIndex] : undefined;
+
+  function beginFormationEdit() {
+    const sections = selectedFormationProject?.plan ?? (savedFormationPlan
+      ? fitFormationPlanToVideo(savedFormationPlan, duration)
+      : seedFormationPlan(formationTimeline, duration, tr("Formation", "ฟอร์เมชัน")));
+    const section = sectionAt(sections, time) ?? sections.find((item) => item.start >= time) ?? sections.at(-1);
+    if (!section) return;
+    playerRef.current?.pauseVideo();
+    if (sectionAt(sections, time)?.id !== section.id) seekFormation(section.start);
+    projectChoicesRef.current?.hidePopover();
+    setFormationSaveError(false);
+    setFormationEdit({
+      sections, sectionId: section.id, pointIndex: null, past: [],
+      projectId: selectedFormationProject?.id,
+      saveToClip: Boolean(savedFormationPlan && !selectedFormationProject),
+    });
+  }
+
+  function choosePracticeFormation(projectId: string) {
+    setFormationProjectId(projectId);
+    setShowFormationPlan(true);
+    projectChoicesRef.current?.hidePopover();
+    projectChoicesTrigger.current?.focus();
+  }
+
+  function seekFormation(target: number) {
+    playerRef.current?.pauseVideo();
+    commitSeek(target);
+  }
+
+  function moveFormationPoint(index: number, x: number, y: number, group?: number) {
+    setFormationEdit((edit) => {
+      if (!edit) return edit;
+      const activePoint = edit.sections.find((section) => section.id === edit.sectionId)?.points[index];
+      const nextX = Math.max(0, Math.min(1, x));
+      const nextY = Math.max(0, Math.min(1, y));
+      if (!activePoint || (activePoint.x === nextX && activePoint.y === nextY)) return edit;
+      const sections = edit.sections.map((section) => section.id === edit.sectionId ? {
+        ...section, points: section.points.map((point, i) => i === index
+          ? { ...point, x: nextX, y: nextY } : point),
+      } : section);
+      return recordFormationEdit({ ...edit, pointIndex: index }, sections, group);
+    });
+  }
+
+  function nameFormationDancer(name: string) {
+    const group = formationUndoGroup.current;
+    setFormationEdit((edit) => {
+      if (!edit || edit.pointIndex === null) return edit;
+      const section = edit.sections.find((item) => item.id === edit.sectionId);
+      const dancer = section?.points[edit.pointIndex];
+      if (!section || !dancer || (dancer.name ?? "") === name) return edit;
+      const trackId = dancer.track_id;
+      const tracked = typeof trackId === "number" && Number.isInteger(trackId) && trackId >= 0;
+      const colorMatches = (point: typeof dancer) => point.track_id == null && point.color === dancer.color;
+      const useColor = trackId == null && section.points.filter(colorMatches).length === 1;
+      const sections = edit.sections.map((item) => {
+        const sameColor = useColor && item.points.filter(colorMatches).length === 1;
+        return { ...item, points: item.points.map((point, index) => (
+          (item.id === edit.sectionId && index === edit.pointIndex) ||
+          (tracked && point.track_id === trackId) || (sameColor && colorMatches(point))
+        ) ? { ...point, name } : point) };
+      });
+      return recordFormationEdit(edit, sections, group);
+    });
+  }
+
+  const undoFormationEdit = useCallback(() => {
+    setFormationEdit((edit) => {
+      const previous = edit?.past.at(-1);
+      if (!edit || !previous) return edit;
+      return { ...edit, sections: previous, past: edit.past.slice(0, -1), group: undefined };
+    });
+  }, []);
+
+  const editingFormation = formationEdit !== null;
+  useEffect(() => {
+    if (!editingFormation) return;
+    function onUndo(event: KeyboardEvent) {
+      const undoKey = event.code === "KeyZ" || ["z", "ผ"].includes(event.key.toLowerCase());
+      if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey) ||
+          event.altKey || event.shiftKey || !undoKey) return;
+      if (isTextEntry(event.target) && !(event.target instanceof HTMLElement &&
+          event.target.hasAttribute("data-formation-dancer-name"))) return;
+      event.preventDefault();
+      undoFormationEdit();
+    }
+    window.addEventListener("keydown", onUndo);
+    return () => window.removeEventListener("keydown", onUndo);
+  }, [editingFormation, undoFormationEdit]);
+
+  function saveFormationEdit() {
+    if (!formationEdit) return;
+    const plan = formationEdit.sections.map((section) => ({
+      ...section, points: section.points.map((point) => ({ ...point, name: point.name?.trim() || undefined })),
+    }));
+    try {
+      if (formationEdit.saveToClip) {
+        saveAnalysisPlan(videoId, plan);
+        setFormationPlan(plan);
+      } else {
+        if (!onSaveFormationProject) throw new Error("Project storage unavailable");
+        const id = onSaveFormationProject(plan, time, volume, duration, formationEdit.projectId);
+        setFormationProjectId(id);
+      }
+      setShowFormationPlan(true);
+      setFormationEdit(null);
+      setFormationSaveError(false);
+    } catch {
+      setFormationSaveError(true);
+    }
+  }
 
   const showFlash = useCallback((text: string, pos: FlashState["pos"]) => {
     setFlash({ text, pos });
@@ -293,6 +461,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     (next: number) => {
       const v = clampVolume(next);
       volumeRef.current = v;
+      if (v > 0) previousVolumeRef.current = v;
       setVolume(v);
       try {
         window.localStorage.setItem(VOLUME_KEY, String(v));
@@ -332,7 +501,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
           height: "100%",
           videoId: videoIdRef.current,
           playerVars: {
-            autoplay: autoPlay ? 1 : 0,
+            autoplay: 0,
             controls: 0, // ซ่อนตัวควบคุมของ YouTube ใช้ของเราแทน
             disablekb: 1,
             fs: 0,
@@ -352,8 +521,12 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
               applyRate();
               hideCaptions();
               setDuration(safe(playerRef.current?.getDuration()));
+              if (autoPlay && loadedIdRef.current === videoIdRef.current && !focusRangeRef.current) {
+                playerRef.current?.loadVideoById({ videoId: videoIdRef.current, startSeconds: 0 });
+              }
             },
             onStateChange: (e: YTEvent) => {
+              if (cancelled) return;
               playingRef.current = e.data === YT_STATE.PLAYING;
               setPlaying(e.data === YT_STATE.PLAYING);
               if (e.data !== YT_STATE.PLAYING) setFocusCountdown(null);
@@ -449,10 +622,13 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     if (!ready) return;
     const id = window.setInterval(() => {
       const p = playerRef.current;
-      if (!p || seeking) return;
+      if (!p || seekDragging.current) return;
       const t = safe(p.getCurrentTime());
-      setTime(t);
       setDuration(safe(p.getDuration()));
+      const pending = pendingVideoSeek.current;
+      if (pending && Math.abs(t - pending.time) > .35 && performance.now() < pending.until) return;
+      pendingVideoSeek.current = null;
+      setTime(t);
 
       const range = focusRangeRef.current;
       if (range && playingRef.current && !focusEndHandledRef.current && t >= range.end) {
@@ -479,13 +655,13 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
       }
     }, 250);
     return () => window.clearInterval(id);
-  }, [ready, seeking]);
+  }, [ready]);
 
   // เลือกท่อน: กระโดดไปต้นท่อนแล้วเล่นเลย (กดซ้ำ = เริ่มท่อนใหม่ตั้งแต่ต้น)
   const selectHighlight = (i: number) => {
     const seg = highlights[i];
     const p = playerRef.current;
-    if (!seg || !p) return;
+    if (!seg || !ready || typeof p?.seekTo !== "function" || typeof p.playVideo !== "function") return;
     setActiveHl(i);
     p.seekTo(seg.start, true);
     setTime(seg.start);
@@ -493,8 +669,8 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
   };
 
   const beginHighlightDrag = (event: ReactPointerEvent<HTMLElement>, index: number, edge: HighlightDrag["edge"]) => {
-    if (event.button !== 0 || !duration) return;
-    const segment = highlights[index];
+    if (event.button !== 0 || !duration || !highlightDraft) return;
+    const segment = waveformHighlights[index];
     if (!segment) return;
     event.preventDefault();
     event.stopPropagation();
@@ -537,8 +713,9 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     highlightDragRef.current = null;
     highlightRangeRef.current = null;
     setHighlightRangePreview(null);
-    if (!range || (Math.abs(range.start - highlights[drag.index]?.start) < 0.05 && Math.abs(range.end - highlights[drag.index]?.end) < 0.05)) return;
-    onHighlightsChange?.(highlights.map((segment, index) => index === drag.index ? { ...segment, start: range.start, end: range.end } : segment));
+    if (!range || (Math.abs(range.start - drag.start) < 0.05 && Math.abs(range.end - drag.end) < 0.05)) return;
+    setHighlightDraft((draft) => draft?.map((segment, index) => index === drag.index
+      ? { ...segment, start: highlightSeconds(range.start), end: highlightSeconds(range.end) } : segment) ?? null);
     setActiveHl(drag.index);
   };
 
@@ -549,13 +726,24 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     setHighlightRangePreview(null);
   };
 
-  const togglePlay = useCallback(() => {
+  const togglePlay = useCallback((showFeedback = true) => {
     const p = playerRef.current;
-    if (!p) return;
-    if (playing) p.pauseVideo();
-    else p.playVideo();
-    showFlash(playing ? tr("⏸ Pause", "⏸ หยุด") : tr("▶ Play", "▶ เล่น"), "center");
-  }, [playing, showFlash, language]);
+    if (!ready || !p) return;
+    const state = p.getPlayerState();
+    const isPlaying = state === YT_STATE.PLAYING;
+    if (isPlaying) {
+      p.pauseVideo();
+    } else {
+      const rangeStart = focusRangeRef.current?.start ?? 0;
+      const currentTime = safe(p.getCurrentTime());
+      const start = state === YT_STATE.ENDED ? rangeStart : youtubePlaybackStart(currentTime, p.getDuration(), rangeStart);
+      if (state === YT_STATE.ENDED || state === YT_STATE.UNSTARTED || state === YT_STATE.CUED || currentTime <= .05 || start !== currentTime) {
+        p.seekTo(Math.max(start, rangeStart), true);
+      }
+      p.playVideo();
+    }
+    if (showFeedback) showFlash(isPlaying ? tr("⏸ Pause", "⏸ หยุด") : tr("▶ Play", "▶ เล่น"), "center");
+  }, [ready, showFlash, language]);
 
   const skip = useCallback(
     (delta: number) => {
@@ -633,8 +821,9 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     if (!ready) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return; // ไม่ชนกับคีย์ลัดของเบราว์เซอร์
+      if (studioPickerRef.current?.open || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return; // ไม่ชนกับคีย์ลัดของเบราว์เซอร์
       if (isTextEntry(e.target)) return;
+      if (e.target instanceof HTMLInputElement && e.target.type === "range" && e.key.startsWith("Arrow")) return;
 
       switch (e.key) {
         case " ":
@@ -664,7 +853,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
 
     // กันปุ่มที่โฟกัสอยู่ (เช่น ปุ่มผลลัพธ์ที่เพิ่งคลิก) ถูก "กด" ซ้ำตอนปล่อยปุ่มเว้นวรรค
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === " " && !isTextEntry(e.target)) e.preventDefault();
+      if (!studioPickerRef.current?.open && e.key === " " && !isTextEntry(e.target)) e.preventDefault();
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -700,49 +889,40 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     lastTap.current = { side, at: now, timer };
   };
 
-  const updateFormationPoint = (pointIndex: number, patch: Partial<Omit<FormationPoint, "color">>) => {
-    setFormationTimeline((timeline) => {
-      const editedPoint = timeline[selectedFormationIndex]?.points[pointIndex];
-      const isNameChange = Object.prototype.hasOwnProperty.call(patch, "name");
-      if (isNameChange && editedPoint?.track_id !== undefined) {
-        // A dancer keeps one track ID across the timeline, so one name edit
-        // should label that dancer in every formation snapshot for this video.
-        return timeline.map((snapshot) => ({
-          ...snapshot,
-          points: snapshot.points.map((point) => point.track_id === editedPoint.track_id
-            ? { ...point, name: patch.name }
-            : point),
-        }));
-      }
-      return timeline.map((snapshot, index) => index !== selectedFormationIndex ? snapshot : {
-        ...snapshot,
-        points: snapshot.points.map((point, i) => i === pointIndex ? { ...point, ...patch } : point),
-      });
-    });
-    setFormationDirty(true);
+  function commitSeek(target: number) {
+    seekDragging.current = false;
+    const player = playerRef.current;
+    if (!player || !Number.isFinite(target)) return;
+    pendingVideoSeek.current = { time: target, until: performance.now() + 1250 };
+    player.seekTo(target, true);
+    setTime(target);
+    setSeekVersion((v) => v + 1);
+  }
+
+  const seekBarHandlers = {
+    onPointerDown: () => { seekDragging.current = true; },
+    onPointerUp: (event: ReactPointerEvent<HTMLInputElement>) => commitSeek(event.currentTarget.valueAsNumber),
+    onPointerCancel: () => { seekDragging.current = false; },
+    onBlur: () => { seekDragging.current = false; },
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      const target = event.currentTarget.valueAsNumber;
+      if (seekDragging.current) setTime(target);
+      else commitSeek(target);
+    },
   };
 
-  const moveFormationDot = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (draggingPointRef.current === null || !editingFormation) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    updateFormationPoint(draggingPointRef.current, {
-      x: mirrored ? 1 - Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) : Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
-      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
-    });
-  };
+  const getLiveVideoTime = useCallback(() => safe(playerRef.current?.getCurrentTime()), []);
 
-  const activeFormation = formationTimeline[selectedFormationIndex];
-  const activeFormationPoint = activeFormation?.points ?? [];
-  const saveFormationEdits = () => {
-    saveFormations(videoId, formationTimeline);
-    setFormationDirty(false);
-  };
+  function openStudioPicker() {
+    playerRef.current?.pauseVideo();
+    setChoosingProjectStart(!formationPlan && formationProjects.length === 0);
+    studioPickerRef.current?.showModal();
+  }
 
-  const commitSeek = () => {
-    if (!seeking) return;
-    playerRef.current?.seekTo(time, true);
-    setSeeking(false);
-  };
+  function chooseStudioProject(projectId?: string | null, copyFromCurrent = false) {
+    studioPickerRef.current?.close();
+    onOpenFormationStudio?.(getLiveVideoTime(), volume, duration, projectId, copyFromCurrent);
+  }
 
   const stopFormationAnalysis = useCallback(() => {
     formationAbortRef.current?.abort();
@@ -794,19 +974,16 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     if (changed) {
       formationAbortRef.current?.abort();
       formationAbortRef.current = null;
-      setFormationTimeline([]);
-      setFormationPoints([]);
-      setFormationDirty(false);
       setFormationStatus("off");
-      saveFormations(videoId, []);
     }
     setStageCorners(corners);
     saveStageCalibration(videoId, corners);
     cancelStageCalibration();
+    void startFormationAnalysis(corners);
   };
 
-  const startFormationAnalysis = useCallback(async () => {
-    if (stageCorners.length !== 4) {
+  const startFormationAnalysis = useCallback(async (analysisCorners = stageCorners) => {
+    if (analysisCorners.length !== 4) {
       setFormationError(tr("Set all 4 floor corners first.", "ตั้งค่ามุมพื้นเวทีให้ครบ 4 จุดก่อน"));
       return;
     }
@@ -814,19 +991,18 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     const controller = new AbortController();
     formationAbortRef.current = controller;
     setFormationError(null);
-    setFormationPoints([]);
-    setFormationTimeline([]);
     setFormationStage("downloading");
     setFormationStatus("loading");
     try {
-      let result: { status: string; stage?: string; reason?: string; formations?: FormationSnapshot[] };
+      let result: { status: string; stage?: string; reason?: string; saved?: boolean; formations?: FormationSnapshot[] };
       do {
         const response = await fetch(`/api/youtube/formations?v=${encodeURIComponent(videoId)}`, {
           method: "POST", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stageCorners }),
+          body: JSON.stringify({ stageCorners: analysisCorners }),
         });
         result = await response.json();
+        if (controller.signal.aborted) return;
         if (!response.ok && response.status !== 429) throw new Error(tr("Could not reach the video analysis service.", "ติดต่อระบบวิเคราะห์คลิปไม่ได้"));
         setFormationStage(result.stage ?? null);
         if (result.status === "processing" || result.status === "queued") setFormationStatus("running");
@@ -861,16 +1037,16 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
         throw new Error(tr(message[0], message[1]));
       }
       const formations = result.formations ?? [];
-      saveFormations(videoId, formations);
+      if (result.saved && formations.length) cacheOriginalFormations(videoId, formations);
       setFormationTimeline(formations);
-      setSelectedFormationIndex(0);
-      setFormationDirty(false);
       setFormationStatus("ready");
     }
     catch (error) {
       if (controller.signal.aborted) return;
       setFormationError(error instanceof Error ? error.message : tr("Formation analysis failed.", "วิเคราะห์แถวไม่สำเร็จ"));
       setFormationStatus("error");
+    } finally {
+      if (formationAbortRef.current === controller) formationAbortRef.current = null;
     }
   }, [stageCorners, videoId, language]);
 
@@ -914,11 +1090,26 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
     </>
   );
 
-  const selectedHighlight = activeHl === null ? undefined : highlights[activeHl];
+  const selectedHighlight = activeHl === null ? undefined : waveformHighlights[activeHl];
   const activeHighlight = selectedHighlight && highlightRangePreview?.index === activeHl
     ? { ...selectedHighlight, start: highlightRangePreview.start, end: highlightRangePreview.end }
     : selectedHighlight;
   const seekPercent = duration > 0 ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
+  const activeRangeControls = highlightDraft && activeHighlight && Number.isFinite(activeHighlight.start) &&
+    Number.isFinite(activeHighlight.end) && activeHighlight.end > activeHighlight.start && (
+    <div className="yp-ab-range">
+      {!isFullscreen && <small>{tr("EDIT A–B · DRAG THE EDGES", "แก้ไข A–B · ลากขอบเพื่อปรับช่วง")}</small>}
+      <div className="yp-ab-values">
+        <button type="button" disabled={!ready} aria-label={tr("Go to highlight start", "ไปยังจุดเริ่มของช่วงไฮไลท์")} onClick={() => commitSeek(activeHighlight.start)}>
+          {formatTime(activeHighlight.start)}
+        </button>
+        <button type="button" disabled={!ready} aria-label={tr("Go to highlight end", "ไปยังจุดจบของช่วงไฮไลท์")} onClick={() => commitSeek(activeHighlight.end)}>
+          {formatTime(activeHighlight.end)}
+        </button>
+      </div>
+      <div className="yp-ab-labels"><span>{tr("A / START", "A / เริ่ม")}</span><span>{tr("B / END", "B / จบ")}</span></div>
+    </div>
+  );
   const fullscreenHighlights = showAnalysisTools && (
     <section className="yp-fullscreen-highlights" aria-label={tr("Clip highlights", "ไฮไลท์คลิป")}>
       <div className="yp-highlight-heading">
@@ -941,22 +1132,13 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
         <div className="yp-hls" role="group" aria-label={tr("Popular segments", "ท่อนยอดนิยม")}>
           {highlights.map((segment, index) => (
             <button key={`${segment.start}-${index}`} type="button" className="yp-hl-chip"
-              aria-pressed={activeHl === index} onClick={() => selectHighlight(index)}>
+              disabled={!ready} aria-pressed={activeHl === index} onClick={() => selectHighlight(index)}>
               ▶ {formatTime(segment.start)}–{formatTime(segment.end)}
             </button>
           ))}
         </div>
       )}
-      {activeHighlight && (
-        <div className="yp-ab-range">
-          <small>{tr("EDIT A–B · DRAG THE EDGES", "แก้ไข A–B · ลากขอบเพื่อปรับช่วง")}</small>
-          <div className="yp-ab-values">
-            <button type="button" aria-label={tr("Go to highlight start", "ไปยังจุดเริ่มของช่วงไฮไลท์")} onClick={() => { playerRef.current?.seekTo(activeHighlight.start, true); setTime(activeHighlight.start); }}>{formatTime(activeHighlight.start)}</button>
-            <button type="button" aria-label={tr("Go to highlight end", "ไปยังจุดจบของช่วงไฮไลท์")} onClick={() => { playerRef.current?.seekTo(activeHighlight.end, true); setTime(activeHighlight.end); }}>{formatTime(activeHighlight.end)}</button>
-          </div>
-          <div className="yp-ab-labels"><span>{tr("A / START", "A / เริ่ม")}</span><span>{tr("B / END", "B / จบ")}</span></div>
-        </div>
-      )}
+      {activeRangeControls}
       {highlights.length > 0 && (
         <label className="yp-hl-loop">
           <input type="checkbox" checked={loopHl} disabled={activeHl === null} onChange={(event) => setLoopHl(event.target.checked)} />
@@ -964,12 +1146,14 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
         </label>
       )}
       <HighlightEditor key={`fullscreen-highlight-editor-${videoId}`} highlights={highlights} duration={duration}
-        currentTime={time} onSave={onHighlightsChange} language={language} />
+        currentTime={time} onSave={onHighlightsChange} language={language} draft={highlightDraft} setDraft={setHighlightDraft} />
     </section>
   );
 
   const controls = (
       <div className="yp-controls">
+        {showAnalysisTools && !isFullscreen && <div className="yp-highlight-heading"><strong>HIGHLIGHT / A–B</strong><small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small></div>}
+
         <div className="yp-seek">
           <span>{formatTime(time)}</span>
           <div ref={waveformTrackRef} onPointerMove={moveHighlightDrag} onPointerUp={finishHighlightDrag} onPointerCancel={cancelHighlightDrag}
@@ -979,7 +1163,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
                 {WAVEFORM_BARS.map((height, index) => {
                   const barTime = (index / (WAVEFORM_BARS.length - 1)) * duration;
                   const selected = !!activeHighlight && barTime >= activeHighlight.start && barTime <= activeHighlight.end;
-                  const automatic = highlights.some((segment) => barTime >= segment.start && barTime <= segment.end);
+                  const automatic = waveformHighlights.some((segment) => barTime >= segment.start && barTime <= segment.end);
                   return <span key={index} className={selected ? "is-selected" : automatic ? "is-auto" : ""} style={{ height: `${height}%` }} />;
                 })}
               </div>
@@ -988,22 +1172,22 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
               <span style={{ width: `${seekPercent}%` }} />
             </span>}
             {/* แถบสีบอกช่วงท่อนยอดนิยม (ไม่รับเมาส์ ให้คลิกกรอที่แถบกรอได้ตามปกติ) */}
-            {showAnalysisTools && !isFullscreen && duration > 0 && highlights.length > 0 && (
+            {showAnalysisTools && !isFullscreen && duration > 0 && waveformHighlights.length > 0 && (
               <div className="yp-hl-lane">
-                {highlights.map((h, i) => {
+                {waveformHighlights.map((h, i) => {
                   const range = highlightRangePreview?.index === i ? highlightRangePreview : h;
-                  return range.start < duration ? (
+                  return Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start && range.start < duration ? (
                     <span
-                      key={`${h.start}-${i}`}
-                      className={`yp-hl ${h.confidence === "high" ? "is-high" : ""} ${activeHl === i ? "is-active" : ""}`}
+                      key={highlightDraft?.[i].id ?? `${h.start}-${i}`}
+                      className={`yp-hl ${h.confidence === "high" ? "is-high" : ""} ${activeHl === i ? "is-active" : ""} ${highlightDraft && activeHl === i ? "is-editable" : ""}`}
                       style={{
                         left: `${(range.start / duration) * 100}%`,
                         width: `${((Math.min(range.end, duration) - range.start) / duration) * 100}%`,
                       }}
-                      title={tr(`${h.label} (${formatTime(range.start)}–${formatTime(range.end)}) · Drag the middle to move`, `${h.label} (${formatTime(range.start)}–${formatTime(range.end)}) · ลากตรงกลางเพื่อย้ายช่วง`)}
-                      onPointerDown={!isFullscreen && activeHl === i ? (event) => beginHighlightDrag(event, i, "move") : undefined}
+                      title={`${h.label} (${formatTime(range.start)}–${formatTime(range.end)})`}
+                      onPointerDown={highlightDraft && activeHl === i ? (event) => beginHighlightDrag(event, i, "move") : undefined}
                     >
-                      {!isFullscreen && activeHl === i && <>
+                      {highlightDraft && activeHl === i && <>
                         <button type="button" className="yp-hl-handle yp-hl-handle--start" aria-label={tr("Drag to change highlight start", "ลากเพื่อเปลี่ยนเวลาเริ่มไฮไลท์")}
                           onPointerDown={(event) => beginHighlightDrag(event, i, "start")} />
                         <button type="button" className="yp-hl-handle yp-hl-handle--end" aria-label={tr("Drag to change highlight end", "ลากเพื่อเปลี่ยนเวลาจบไฮไลท์")}
@@ -1023,17 +1207,11 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
               value={Math.min(time, Math.max(duration, 1))}
               disabled={!ready}
               aria-label={tr("Seek video", "กรอวิดีโอ")}
-              onChange={(e) => {
-                setSeeking(true);
-                setTime(Number(e.target.value));
-              }}
-              onPointerUp={commitSeek}
+              {...seekBarHandlers}
             />
           </div>
           <span>{formatTime(duration)}</span>
         </div>
-
-        {showAnalysisTools && !isFullscreen && <div className="yp-highlight-heading"><strong>HIGHLIGHT / A–B</strong><small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small></div>}
 
         {showAnalysisTools && !isFullscreen && highlights.length > 0 && (
           <div className="yp-waveform-legend" aria-label={tr("Highlight color legend", "คำอธิบายสีไฮไลท์")}>
@@ -1049,6 +1227,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
                 key={`${h.start}-${i}`}
                 type="button"
                 className="yp-hl-chip"
+                disabled={!ready}
                 aria-pressed={activeHl === i}
                 onClick={(e) => {
                   selectHighlight(i);
@@ -1061,16 +1240,7 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
           </div>
         )}
 
-        {showAnalysisTools && !isFullscreen && activeHighlight && (
-          <div className="yp-ab-range">
-            <small>{tr("EDIT A–B · DRAG THE EDGES", "แก้ไข A–B · ลากขอบเพื่อปรับช่วง")}</small>
-            <div className="yp-ab-values">
-              <button type="button" aria-label={tr("Go to highlight start", "ไปยังจุดเริ่มของช่วงไฮไลท์")} onClick={() => { playerRef.current?.seekTo(activeHighlight.start, true); setTime(activeHighlight.start); }}>{formatTime(activeHighlight.start)}</button>
-              <button type="button" aria-label={tr("Go to highlight end", "ไปยังจุดจบของช่วงไฮไลท์")} onClick={() => { playerRef.current?.seekTo(activeHighlight.end, true); setTime(activeHighlight.end); }}>{formatTime(activeHighlight.end)}</button>
-            </div>
-            <div className="yp-ab-labels"><span>{tr("A / START", "A / เริ่ม")}</span><span>{tr("B / END", "B / จบ")}</span></div>
-          </div>
-        )}
+        {showAnalysisTools && !isFullscreen && activeRangeControls}
 
         {showAnalysisTools && !isFullscreen && highlights.length > 0 && (
           <button type="button" className="yp-hl-loop" aria-pressed={loopHl} disabled={activeHl === null}
@@ -1086,12 +1256,22 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
           currentTime={time}
           onSave={onHighlightsChange}
           language={language}
+          draft={highlightDraft}
+          setDraft={setHighlightDraft}
         />}
 
         {/* ปกติแสดงเป็นแถวใต้จอ แต่ตอนเต็มจอจะไปอยู่ในเมนูจุดสามจุดแทน */}
         {!isFullscreen && showAnalysisTools && <div className="yp-extra-settings">{settings}</div>}
       </div>
   );
+
+  const floorCornerControls = calibrationArmed && <>
+    <small className="yp-position-help">{tr("Drag points 1–4 to the floor corners, then confirm.", "ลากจุด 1–4 ไปยังมุมพื้นเวที แล้วกดยืนยัน")}</small>
+    <div className="yp-floor-corner-actions">
+      <button type="button" className="yp-position-cancel" onClick={cancelStageCalibration}>{tr("Cancel", "ยกเลิก")}</button>
+      <button type="button" className="yp-position-button" onClick={saveStageCalibrationDraft}>{tr("Confirm & analyze", "ยืนยันและวิเคราะห์")}</button>
+    </div>
+  </>;
 
   return (
     <div ref={rootRef} className={`yp-root ${isFullscreen ? "is-fullscreen" : ""} ${isFullscreen && idle ? "is-idle" : ""}`}>
@@ -1105,6 +1285,50 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
         {/* ชั้นรับการแตะ อยู่เหนือ iframe และไม่ถูกกลับด้าน ซ้าย/ขวาจึงตรงกับที่ผู้ใช้เห็นเสมอ */}
         <div className="yp-tap" onPointerUp={handleTap} aria-hidden="true">
           {flash && <span className={`yp-flash yp-flash--${flash.pos}`}>{flash.text}</span>}
+        </div>
+        <div className={`yp-hover-controls${calibrationArmed ? " is-disabled" : ""}`} aria-label={tr("Video controls", "ปุ่มควบคุมวิดีโอ")}>
+          <div className="yp-hover-center">
+            <button type="button" className="yp-hover-button yp-hover-skip" disabled={!ready || calibrationArmed}
+              onClick={() => skip(-SKIP_SECONDS)} aria-label={tr("Rewind 10 seconds", "ย้อน 10 วินาที")}>
+              <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 8 4 13l6 5"/><path d="M5 13h12a9 9 0 1 1-7.6 13.8"/><text x="16" y="21" textAnchor="middle">10</text></svg>
+            </button>
+            <button type="button" className="yp-hover-button yp-hover-skip" disabled={!ready || calibrationArmed}
+              onClick={() => skip(SKIP_SECONDS)} aria-label={tr("Forward 10 seconds", "ข้าม 10 วินาที")}>
+              <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m22 8 6 5-6 5"/><path d="M27 13H15a9 9 0 1 0 7.6 13.8"/><text x="16" y="21" textAnchor="middle">10</text></svg>
+            </button>
+          </div>
+          <div className="yp-hover-bottom">
+            <div className="yp-hover-bottom-left">
+              <button type="button" className="yp-hover-button yp-hover-transport" disabled={!ready || !onPrevious || calibrationArmed}
+                onClick={onPrevious} aria-label={tr("Previous video", "คลิปก่อนหน้า")}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 6 8 12l11 6z"/></svg>
+              </button>
+              <button type="button" className="yp-hover-button yp-hover-transport yp-hover-play-bottom" disabled={!ready || calibrationArmed}
+                onClick={() => togglePlay(false)} aria-label={playing ? tr("Pause", "หยุดชั่วคราว") : tr("Play", "เล่น")}>
+                {playing ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>}
+              </button>
+              <button type="button" className="yp-hover-button yp-hover-transport" disabled={!ready || !onNext || calibrationArmed}
+                onClick={onNext} aria-label={tr("Next video", "คลิปถัดไป")}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 6l11 6-11 6z"/></svg>
+              </button>
+              <div className="yp-hover-volume">
+                <button type="button" className="yp-hover-button yp-hover-transport" disabled={!ready || calibrationArmed}
+                  onClick={() => changeVolume(volume > 0 ? 0 : previousVolumeRef.current)} aria-label={volume > 0 ? tr("Mute", "ปิดเสียง") : tr("Unmute", "เปิดเสียง")}>
+                  {volume > 0 ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Zm12-2a6 6 0 0 1 0 8m2-11a10 10 0 0 1 0 14"/></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Zm12 0 5 5m0-5-5 5"/></svg>}
+                </button>
+                <input className="yp-hover-volume-slider" type="range" min={0} max={100} step={1} value={volume}
+                  disabled={!ready || calibrationArmed} aria-label={tr("Volume", "ระดับเสียง")} onChange={(event) => changeVolume(Number(event.target.value))} />
+              </div>
+            </div>
+            <span className="yp-hover-time">{formatTime(time)} / {formatTime(duration)}</span>
+            <input className="yp-hover-seek" type="range" min={0} max={Math.max(duration, 1)} step={0.1}
+              value={Math.min(time, Math.max(duration, 1))} disabled={!ready || calibrationArmed}
+              aria-label={tr("Seek video", "กรอวิดีโอ")} {...seekBarHandlers} />
+          </div>
+          <button type="button" className="yp-hover-button yp-hover-youtube" onClick={() => window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, "_blank", "noopener,noreferrer")}
+            aria-label={tr("Open video on YouTube", "เปิดวิดีโอบน YouTube")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/></svg>
+          </button>
         </div>
         {focusCountdown !== null && (
           <div className="yp-focus-countdown" aria-live="assertive" aria-label={tr(`Next video in ${focusCountdown} seconds`, `คลิปถัดไปใน ${focusCountdown} วินาที`)}>
@@ -1193,144 +1417,271 @@ export default function YouTubePlayer({ language = "English", videoId, showAnaly
         </div>
 
         {showAnalysisTools && (
-          <aside className="yp-formation-map" aria-label={tr("Formation map", "แผนผังแถว")}>
-            <strong className="yp-practice-heading">{tr("PRACTICE TOOLS", "เครื่องมือฝึกเต้น")}</strong>
-            <strong className="yp-formation-subheading">{tr("FORMATION TIMELINE", "ไทม์ไลน์ตำแหน่งนักเต้น")}</strong>
-            <div className={`yp-formation-map__stage ${editingFormation ? "is-editing" : ""}`}
-              onPointerMove={moveFormationDot}
-              onPointerUp={() => { draggingPointRef.current = null; }}
-              onPointerCancel={() => { draggingPointRef.current = null; }}>
-              {(editingFormation ? activeFormationPoint.map((point) => ({ ...point, color: FORMATION_COLORS[point.color % FORMATION_COLORS.length] })) : formationPoints).map((point, index) => (
+          <aside className="yp-formation-map" aria-label={tr("Practice tools", "เครื่องมือฝึกเต้น")} tabIndex={0}>
+            <div className="yp-practice-header">
+              <strong className="yp-practice-heading">{tr("PRACTICE TOOLS", "เครื่องมือฝึกเต้น")}</strong>
+              <div className="yp-practice-shortcuts" aria-label={tr("Playback tools", "เครื่องมือเล่นคลิป")}>
+                <button type="button" className="yp-tool-icon-button" aria-label={tr("Mirror video", "กลับภาพวิดีโอ")} aria-pressed={mirrored} title={tr("Mirror", "กลับภาพ")}
+                  onClick={() => setMirrored((value) => !value)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4 18l4-9 4 9H4Zm8 0 4-9 4 9h-8Z" /></svg>
+                </button>
+                <label className="yp-tool-icon-button yp-speed-icon" title={tr("Playback speed", "ความเร็วคลิป")}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0H4Zm8-7-3 5m3-5 3 2" /></svg>
+                  <select aria-label={tr("Playback speed", "ความเร็วคลิป")} value={rate} disabled={!ready} onChange={(e) => {
+                    changeRate(Number(e.target.value));
+                    e.currentTarget.blur();
+                  }}>
+                    {RATES.map((r) => <option key={r} value={r}>×{r}</option>)}
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="yp-practice-scroll">
+            {hasFormation && floorCornerControls && <div className="yp-formation-tools">{floorCornerControls}</div>}
+            {formationError && <small className="yp-formation-error" role="status">{formationError}</small>}
+            <div className="yp-formation-heading">
+              <strong className="yp-formation-subheading">{tr("FORMATION TIMELINE", "ไทม์ไลน์ตำแหน่งนักเต้น")}</strong>
+              <div className="yp-formation-heading-actions">
+                {hasFormation && !calibrationArmed && !analyzingFormation && !editingFormation && <details className="yp-formation-options">
+                  <summary aria-label={tr("Formation options", "ตัวเลือกฟอร์เมชัน")}>⋯</summary>
+                  <button type="button" onClick={(event) => {
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                    beginStageCalibration();
+                  }}>{tr("Mark 4 floor corners", "มาร์กมุมพื้น 4 จุด")}</button>
+                </details>}
+              {hasFormation && <button type="button" className="yp-formation-edit-icon" onClick={beginFormationEdit}
+                aria-label={tr("Edit formation", "แก้ไขฟอร์เมชัน")} title={tr("Edit formation", "แก้ไขฟอร์เมชัน")}
+                disabled={editingFormation || calibrationArmed ||
+                  (!onSaveFormationProject && (!savedFormationPlan || Boolean(selectedFormationProject))) ||
+                  !(savedFormationPlan?.length ?? formationTimeline.length)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
+              </button>}
+              </div>
+            </div>
+            <div className="yp-formation-map__stage">
+              {!hasFormation && <div className="yp-formation-placeholder">
+                {calibrationArmed ? floorCornerControls : analyzingFormation ? <div role="status" className="yp-formation-progress">
+                  <strong>{tr("Analyzing formation…", "กำลังวิเคราะห์ฟอร์เมชัน…")}</strong>
+                  <small>{formationProgress} {tr("You can keep watching.", "คลิปยังเล่นต่อได้")}</small>
+                </div> : <>
+                  <small>{formationStatus === "ready"
+                    ? tr("No formation was detected. Try marking the floor corners again.", "ไม่พบฟอร์เมชัน ลองมาร์กมุมพื้นเวทีอีกครั้ง")
+                    : tr("Mark the four floor corners to start formation analysis.", "มาร์กมุมพื้นเวที 4 จุดเพื่อเริ่มวิเคราะห์ฟอร์เมชัน")}</small>
+                  <button type="button" className="yp-position-button" onClick={beginStageCalibration}>{tr("Mark 4 points", "มาร์ก 4 จุด")}</button>
+                </>}
+              </div>}
+              {formationPoints.map((point, index) => (
                 <span
-                  key={point.track_id ?? index}
+                  key={index}
                   className="yp-formation-map__dot"
-                  style={{ left: `${(mirrored ? 1 - point.x : point.x) * 100}%`, top: `${point.y * 100}%`, background: point.color }}
-                  onPointerDown={editingFormation ? (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    draggingPointRef.current = index;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                  } : undefined}
+                  data-editing={formationEdit ? "true" : undefined}
+                  role={formationEdit ? "button" : undefined}
+                  tabIndex={formationEdit ? 0 : undefined}
+                  aria-label={formationEdit ? point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`) : undefined}
+                  aria-pressed={formationEdit ? formationEdit.pointIndex === index : undefined}
+                  style={{ left: `${(mirrored ? 1 - point.x : point.x) * 100}%`, top: `${point.y * 100}%`, background: FORMATION_COLORS[point.color % FORMATION_COLORS.length] }}
                   title={point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`)}
+                  onPointerDown={formationEdit ? (event) => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    ++formationUndoGroup.current;
+                    event.currentTarget.focus({ preventScroll: true });
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setFormationEdit((edit) => edit && { ...edit, pointIndex: index });
+                  } : undefined}
+                  onPointerMove={formationEdit ? (event) => {
+                    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
+                    if (!bounds?.width || !bounds.height) return;
+                    const x = (event.clientX - bounds.left) / bounds.width;
+                    moveFormationPoint(index, mirrored ? 1 - x : x, (event.clientY - bounds.top) / bounds.height, formationUndoGroup.current);
+                  } : undefined}
+                  onKeyDown={formationEdit ? (event) => {
+                    const dx = event.key === "ArrowLeft" ? -.01 : event.key === "ArrowRight" ? .01 : 0;
+                    const dy = event.key === "ArrowUp" ? -.01 : event.key === "ArrowDown" ? .01 : 0;
+                    if (dx || dy) {
+                      event.preventDefault();
+                      moveFormationPoint(index, point.x + (mirrored ? -dx : dx), point.y + dy);
+                    } else if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setFormationEdit((edit) => edit && { ...edit, pointIndex: index });
+                    }
+                  } : undefined}
                 >{point.name && <span className="yp-formation-map__name">{point.name}</span>}</span>
               ))}
-              {formationPoints.length === 0 && <span className="yp-formation-map__empty">···</span>}
             </div>
-            <small className="yp-formation-status">
-              {formationStatus === "off" ? tr("Set all 4 floor corners to start formation analysis.", "ตั้งค่าพื้นเวที 4 มุมเพื่อเริ่มวิเคราะห์ฟอร์เมชัน") : formationStatus === "loading" ? tr("Starting analysis… The video can keep playing.", "กำลังเริ่มงานวิเคราะห์… คลิปยังเล่นต่อได้") : formationStatus === "running"
-                ? formationStage === "downloading" ? tr("Preparing the video · Playback continues normally.", "กำลังเตรียมวิดีโอ · คลิปเล่นต่อได้ตามปกติ")
-                : formationStage === "extracting-frames" ? tr("Selecting sample frames · Playback continues normally.", "กำลังเลือกภาพตัวอย่างจากคลิป · คลิปเล่นต่อได้ตามปกติ")
-                  : formationStage === "projecting-floor" ? tr("Mapping foot positions to the floor · Playback continues normally.", "กำลังแปลงตำแหน่งเท้าบนพื้นเวที · คลิปเล่นต่อได้ตามปกติ")
-                    : tr("Analyzing dancer positions · Playback continues normally.", "กำลังวิเคราะห์ตำแหน่งนักเต้น · คลิปเล่นต่อได้ตามปกติ")
-                : formationTimeline.length === 0 ? tr("No confident formation patterns found yet.", "ยังไม่พบรูปแบบแถวที่มั่นใจพอ")
-                  : tr(`Formation ${formationTimeline.filter((item) => item.time <= time).length} / ${formationTimeline.length} · ${formationPoints.length} dancers · ${formatTime(time)}`, `แถว ${formationTimeline.filter((item) => item.time <= time).length} / ${formationTimeline.length} · ${formationPoints.length} คน · เปลี่ยนตามเวลา ${formatTime(time)}`)}
-            </small>
-            {formationStatus === "ready" && formationTimeline.length > 0 && (
-              <div className="yp-formation-editor">
-                <label>{tr("Edit formation", "ฟอร์เมชันที่แก้ไข")}
-                  <select value={selectedFormationIndex} onChange={(event) => {
-                    const index = Number(event.target.value);
-                    setSelectedFormationIndex(index);
-                    const targetTime = formationTimeline[index]?.time ?? 0;
-                    setTime(targetTime);
-                    playerRef.current?.seekTo(targetTime, true);
-                    playerRef.current?.pauseVideo();
+              {hasFormation && <small className="yp-formation-status" role={analyzingFormation ? "status" : undefined}>
+                {analyzingFormation ? formationProgress : visiblePlan ? plannedSection
+                  ? `${plannedSection.name} · ${formationPoints.length} ${tr("dancers", "คน")} · ${formatTime(time)}`
+                  : tr("No planned formation at this time.", "ช่วงนี้ไม่มีฟอร์เมชันในแผน")
+                  : analysisIndex < 0 ? tr("No formation at this time.", "ช่วงนี้ไม่มีฟอร์เมชัน")
+                    : tr(`Formation ${analysisIndex + 1} / ${formationTimeline.length} · ${formationPoints.length} dancers · ${formatTime(time)}`, `แถว ${analysisIndex + 1} / ${formationTimeline.length} · ${formationPoints.length} คน · ${formatTime(time)}`)}
+              </small>}
+            <div className="yp-formation-editor">
+              {(visiblePlan?.length ?? formationTimeline.length) > 0 && (
+                <label className="yp-formation-field">{tr("Go to formation", "ไปยังฟอร์เมชัน")}
+                  <select value={visiblePlan ? plannedSection?.id ?? "" : analysisIndex < 0 ? "" : String(analysisIndex)} onChange={(event) => {
+                    const targetTime = visiblePlan
+                      ? visiblePlan.find((section) => section.id === event.target.value)?.start
+                      : formationTimeline[Number(event.target.value)]?.time;
+                    if (targetTime === undefined) return;
+                    if (formationEdit) {
+                      const sectionId = event.target.value;
+                      setFormationEdit((edit) => edit && { ...edit, sectionId, pointIndex: null });
+                    }
+                    seekFormation(targetTime);
                   }}>
-                    {formationTimeline.map((item, index) => <option key={`${item.time}-${index}`} value={index}>{tr(`Formation ${index + 1}`, `แถว ${index + 1}`)} · {formatTime(item.time)}</option>)}
+                    <option value="" disabled>{tr("Select a formation", "เลือกฟอร์เมชัน")}</option>
+                    {visiblePlan ? visiblePlan.map((section) => <option key={section.id} value={section.id}>{section.name} · {formatTime(section.start)}</option>)
+                      : formationTimeline.map((item, index) => <option key={index} value={index}>{tr(`Formation ${index + 1}`, `แถว ${index + 1}`)} · {formatTime(item.time)}</option>)}
                   </select>
                 </label>
-                <button type="button" onClick={() => setEditingFormation((value) => !value)}>
-                  {editingFormation ? tr("Finish editing", "เสร็จสิ้นการแก้ไข") : tr("Edit points and dancer names", "แก้ไขจุดและชื่อคน")}
-                </button>
-                {editingFormation && <>
-                  <small>{tr("Names stay linked to the same dancer across all formations in this video.", "ชื่อจะผูกกับนักเต้นคนเดิมและใช้ร่วมกันทุกฟอร์เมชันในคลิปนี้")}</small>
-                  <div className="yp-formation-editor__people">
-                  {activeFormationPoint.map((point, index) => (
-                    <label key={point.track_id ?? index}>
-                      <span style={{ color: FORMATION_COLORS[point.color % FORMATION_COLORS.length] }}>●</span>
-                      <input aria-label={tr(`Dancer ${index + 1} name`, `ชื่อนักเต้นจุด ${index + 1}`)} placeholder={tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`)} value={point.name ?? ""}
-                        onChange={(event) => updateFormationPoint(index, { name: event.target.value })} />
-                      <small>{Math.round(point.x * 100)}%, {Math.round(point.y * 100)}%</small>
-                    </label>
-                  ))}
+              )}
+              {formationEdit ? <>
+                <small>{tr("Drag a dot to move it in this section. Select a dot to name that dancer.", "ลากจุดเพื่อย้ายตำแหน่งในช่วงนี้ หรือเลือกจุดเพื่อใส่ชื่อนักเต้น")}</small>
+                {selectedDancer && <label>{tr("Dancer name", "ชื่อนักเต้น")}
+                  <input data-formation-dancer-name value={selectedDancer.name ?? ""} maxLength={40}
+                    onFocus={() => { ++formationUndoGroup.current; }}
+                    onChange={(event) => nameFormationDancer(event.target.value)} />
+                </label>}
+                {formationSaveError && <small role="alert">{tr("Could not save these changes.", "บันทึกการแก้ไขไม่สำเร็จ")}</small>}
+                <button type="button" disabled={!formationEdit.past.length} aria-keyshortcuts="Control+Z Meta+Z"
+                  onClick={undoFormationEdit}>{tr("Undo", "ย้อนการแก้ไข")}</button>
+                <div className="yp-formation-edit-actions">
+                  <button type="button" onClick={() => setFormationEdit(null)}>{tr("Cancel", "ยกเลิก")}</button>
+                  <button type="button" className="yp-formation-save-button" onClick={saveFormationEdit}>{tr("Save changes", "บันทึกการแก้ไข")}</button>
+                </div>
+              </> : <>
+                <div className="yp-formation-source" role="group" aria-label={tr("Formation source", "แผนฟอร์เมชันที่แสดง")}>
+                  <div className="yp-formation-source-switch">
+                    <button type="button" aria-pressed={!savedFormationPlan} onClick={() => {
+                      projectChoicesRef.current?.hidePopover();
+                      setFormationProjectId("");
+                      setShowFormationPlan(false);
+                    }}>{tr("Original", "ต้นฉบับ")}</button>
+                    <button type="button" ref={projectChoicesTrigger} aria-pressed={Boolean(selectedFormationProject)} popoverTarget={projectChoicesId}>
+                      {tr("My Projects", "โปรเจกต์ของฉัน")} <span aria-hidden="true" className="yp-formation-project-caret">▾</span>
+                    </button>
                   </div>
-                </>}
-                {formationDirty && <button type="button" onClick={saveFormationEdits}>
-                  {tr("Save formation changes", "บันทึกฟอร์เมชันที่แก้แล้ว")}
-                </button>}
-              </div>
-            )}
-            <div className="yp-practice-settings">
-              <div className="yp-practice-shortcuts">
-                <label className="yp-tool-pill"><input type="checkbox" checked={mirrored} onChange={(e) => setMirrored(e.target.checked)} /> Mirror</label>
-                <label className="yp-tool-pill">Speed
-                  <select value={rate} disabled={!ready} onChange={(e) => changeRate(Number(e.target.value))}>
-                    {RATES.map((r) => <option key={r} value={r}>{r === 1 ? "×1" : `×${r}`}</option>)}
-                  </select>
-                </label>
-              </div>
-              <label className="yp-volume-control">{tr("Volume", "เสียง")} <input type="range" min={0} max={100} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} /></label>
-            </div>
-            <div className="yp-formation-tools">
-              {!calibrationArmed ? <button type="button" className="yp-position-button" onClick={beginStageCalibration}>
-                {stageCorners.length === 4 ? "Position · Edit floor corners" : "Position · Mark 4 points"}
-              </button> : <>
-                <button type="button" className="yp-position-button" onClick={saveStageCalibrationDraft}>{tr("Save floor corners", "บันทึกมุมพื้นเวที")}</button>
-                <button type="button" className="yp-position-cancel" onClick={cancelStageCalibration}>{tr("Cancel", "ยกเลิก")}</button>
+                  <div id={projectChoicesId} ref={projectChoicesRef} className="yp-formation-project-choices" popover="auto">
+                    <div className="yp-formation-project-choices__header">
+                      <strong>{tr("My Projects", "โปรเจกต์ของฉัน")}</strong>
+                      {onOpenFormationStudio && <button type="button" aria-haspopup="dialog"
+                        aria-label={tr("New project", "สร้างโปรเจกต์ใหม่")} title={tr("New project", "สร้างโปรเจกต์ใหม่")}
+                        onClick={() => {
+                          projectChoicesRef.current?.hidePopover();
+                          playerRef.current?.pauseVideo();
+                          setChoosingProjectStart(true);
+                          studioPickerRef.current?.showModal();
+                        }}><span aria-hidden="true">+</span></button>}
+                    </div>
+                    {formationProjects.map((project) => <button key={project.id} type="button" aria-pressed={selectedFormationProject?.id === project.id}
+                      onClick={() => choosePracticeFormation(project.id)}>{project.name}</button>)}
+                    {!formationProjects.length && <small>{tr("No saved projects for this clip.", "คลิปนี้ยังไม่มีโปรเจกต์ที่บันทึกไว้")}</small>}
+                  </div>
+                </div>
+                {onOpenFormationStudio && <button type="button" onClick={openStudioPicker}
+                  aria-haspopup="dialog" className="yp-formation-studio-button">{tr("Formation Studio", "สตูดิโอฟอร์เมชัน")}</button>}
               </>}
-              <small className="yp-position-help">
-                {calibrationArmed
-                  ? "Drag points 1–4 to the floor corners, then save your position."
-                  : stageCorners.length !== 4 && formationStatus === "off"
-                    ? "Mark 4 floor corners to show Position."
-                  : ["loading", "running"].includes(formationStatus)
-                  ? tr("Analyzing in the background · Playback continues.", "วิเคราะห์เบื้องหลัง คลิปยังเล่นต่อได้")
-                  : tr("Set the 4 floor corners to start formation analysis.", "ตั้งค่าพื้นเวที 4 มุมเพื่อเริ่มวิเคราะห์ฟอร์เมชัน")}
-              </small>
-              <button
-                type="button"
-                className="yp-analyze-button"
-                onClick={["loading", "running"].includes(formationStatus) ? stopFormationAnalysis : startFormationAnalysis}
-                disabled={!stageCorners.length && !["loading", "running"].includes(formationStatus)}
-              >
-                {formationStatus === "loading" ? tr("Starting analysis… (Cancel)", "กำลังเริ่มวิเคราะห์… (ยกเลิก)") : formationStatus === "running" ? tr("Stop analysis", "หยุดรอผลวิเคราะห์") : formationStatus === "ready" ? tr("Analyze formations again", "วิเคราะห์แถวอีกครั้ง") : tr("Analyze the full video", "วิเคราะห์แถวทั้งคลิป")}
-              </button>
-              {formationError && <small className="yp-formation-error" role="status">{tr("Could not analyze positions:", "วิเคราะห์ตำแหน่งไม่ได้:")} {formationError}</small>}
             </div>
+            <section className="yp-metronome-section" aria-label={tr("Metronome", "เมโทรนอม")}>
+              <strong className="yp-metronome-heading">{tr("METRONOME", "เมโทรนอม")}</strong>
+              <MetronomePanel
+                videoId={videoId}
+                playing={playing}
+                rate={rate}
+                getVideoTime={getLiveVideoTime}
+                currentTime={time}
+                seekVersion={seekVersion}
+                language={language}
+              />
+            </section>
             {isFullscreen && fullscreenHighlights}
             {!isFullscreen && <div className="yp-right-media-controls">{controls}</div>}
+            </div>
           </aside>
         )}
       </div>
 
       {(isFullscreen || !showAnalysisTools) && controls}
+      {!isFullscreen && !showAnalysisTools && onOpenFormationStudio && (
+        <button type="button" className="yp-formation-studio-button"
+          aria-haspopup="dialog" onClick={openStudioPicker}>
+          {tr("Formation Studio", "สตูดิโอฟอร์เมชัน")}
+        </button>
+      )}
+      {onOpenFormationStudio && <dialog ref={studioPickerRef} className="yp-studio-picker" aria-labelledby="yp-studio-picker-title">
+        {choosingProjectStart ? <>
+          <h2 id="yp-studio-picker-title">{tr("New project", "สร้างโปรเจกต์ใหม่")}</h2>
+          <button type="button" className="yp-studio-picker__new" onClick={() => chooseStudioProject()}>
+            {tr("Start with an empty project", "เริ่มจากโปรเจกต์ว่าง")}
+          </button>
+          <button type="button" disabled={!(savedFormationPlan?.length ?? formationTimeline.length)}
+            onClick={() => chooseStudioProject(selectedFormationProject?.id ?? (savedFormationPlan ? null : undefined), true)}>
+            {tr("Copy the formation being shown", "คัดลอกฟอร์เมชันที่กำลังแสดง")}
+          </button>
+        </> : <>
+        <h2 id="yp-studio-picker-title">{tr("Formation Studio", "สตูดิโอฟอร์เมชัน")}</h2>
+        {(formationPlan || formationProjects.length > 0) && <section className="yp-studio-picker__projects" aria-labelledby="yp-studio-picker-existing">
+          <h3 id="yp-studio-picker-existing">{tr("Existing formations", "ฟอร์เมชันที่บันทึกไว้")}</h3>
+          {formationProjects.map((project) => <button key={project.id} type="button" onClick={() => chooseStudioProject(project.id)}>
+            {project.name}
+          </button>)}
+          {formationPlan && <button type="button" onClick={() => chooseStudioProject(null)}>
+            {tr("Edited clip formation", "ฟอร์เมชันที่แก้ไว้กับคลิป")}
+          </button>}
+        </section>}
+        </>}
+        <button type="button" onClick={() => studioPickerRef.current?.close()}>{tr("Cancel", "ยกเลิก")}</button>
+      </dialog>}
     </div>
   );
 }
 
-function HighlightEditor({ highlights, duration, currentTime, onSave, language }: {
+function highlightSeconds(seconds: number) {
+  return Number.isFinite(seconds) ? String(Number(seconds.toFixed(2))) : "";
+}
+
+function editableHighlight(source: AutoSegment) {
+  return {
+    id: crypto.randomUUID(),
+    source,
+    label: source.label,
+    start: highlightSeconds(source.start),
+    end: highlightSeconds(source.end),
+  };
+}
+
+type HighlightDraft = ReturnType<typeof editableHighlight>;
+
+function toHighlightSegment({ source, label, start, end }: HighlightDraft): AutoSegment {
+  const timeNumber = (input: string, original: number) =>
+    input === highlightSeconds(original) ? original : input === "" ? Number.NaN : Number(input);
+  return { ...source, label, start: timeNumber(start, source.start), end: timeNumber(end, source.end) };
+}
+
+function HighlightEditor({ highlights, duration, currentTime, onSave, language, draft, setDraft }: {
   highlights: AutoSegment[];
   duration: number;
   currentTime: number;
   onSave?: (segments: AutoSegment[]) => void;
   language: string;
+  draft: HighlightDraft[] | null;
+  setDraft: React.Dispatch<React.SetStateAction<HighlightDraft[] | null>>;
 }) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => th ? thai : english;
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<AutoSegment[]>([]);
   const [saved, setSaved] = useState(false);
-  const valid = draft.every(segment => Number.isFinite(segment.start) && Number.isFinite(segment.end) &&
+  const segments = draft?.map(toHighlightSegment) ?? [];
+  const valid = segments.every(segment => Number.isFinite(segment.start) && Number.isFinite(segment.end) &&
     segment.start >= 0 && segment.end > segment.start && (!duration || segment.end <= duration));
 
   function beginEditing() {
-    setDraft(highlights.map(segment => ({ ...segment })));
+    setDraft(highlights.map(editableHighlight));
     setSaved(false);
-    setOpen(true);
   }
 
-  function update(index: number, changes: Partial<AutoSegment>) {
-    setDraft(items => items.map((item, i) => i === index ? { ...item, ...changes } : item));
+  function update(index: number, changes: Partial<Pick<ReturnType<typeof editableHighlight>, "label" | "start" | "end">>) {
+    setDraft(items => items?.map((item, i) => i === index ? { ...item, ...changes } : item) ?? null);
     setSaved(false);
   }
 
@@ -1338,21 +1689,22 @@ function HighlightEditor({ highlights, duration, currentTime, onSave, language }
     if (!duration) return;
     const start = Math.min(currentTime, Math.max(0, duration - 1));
     const end = Math.min(duration, start + 10);
-    setDraft(items => [...items, { origin: "manual", kind: "chorus", start, end, label: tr("Added segment", "ท่อนที่เพิ่มเอง"),
-      confidence: "medium", evidence: tr("Added by user", "เพิ่มโดยผู้ใช้") }]);
+    const segment = editableHighlight({ origin: "manual", kind: "chorus", start, end, label: tr("Added segment", "ท่อนที่เพิ่มเอง"),
+      confidence: "medium", evidence: tr("Added by user", "เพิ่มโดยผู้ใช้") });
+    setDraft(items => [...(items ?? []), segment]);
     setSaved(false);
   }
 
   function save() {
     if (!valid || !onSave) return;
-    onSave(draft.map(segment => ({ ...segment })).sort((a, b) => a.start - b.start));
-    setOpen(false);
+    onSave(segments.sort((a, b) => a.start - b.start));
+    setDraft(null);
     setSaved(true);
   }
 
   return (
     <div className="yp-highlight-editor">
-      {!open ? (
+      {!draft ? (
         <>
           <button type="button" onClick={beginEditing}>{tr("Edit highlights", "แก้ไขไฮไลท์")}</button>
           {saved && <small role="status">{tr("Highlights saved.", "บันทึกไฮไลท์แล้ว")}</small>}
@@ -1362,24 +1714,25 @@ function HighlightEditor({ highlights, duration, currentTime, onSave, language }
           <strong>{tr("Edit highlight segments", "แก้ไขท่อนไฮไลท์")}</strong>
           {draft.length === 0 && <small>{tr("No highlights yet. Select Add segment to create one.", "ยังไม่มีท่อนไฮไลท์ กด “เพิ่มท่อน” เพื่อสร้างเอง")}</small>}
           {draft.map((segment, index) => (
-            <div className="yp-highlight-editor__row" key={`${index}-${segment.start}`}>
+            <fieldset className="yp-highlight-editor__row" key={segment.id}>
+              <legend>{tr(`Segment ${index + 1}`, `ท่อนที่ ${index + 1}`)}</legend>
               <label>{tr("Name", "ชื่อ")}
                 <input value={segment.label} onChange={event => update(index, { label: event.target.value })} />
               </label>
               <label>{tr("Start (seconds)", "เริ่ม (วินาที)")}
-                <input type="number" min={0} max={duration || undefined} step={0.1} value={Number.isFinite(segment.start) ? segment.start : ""}
-                  onChange={event => update(index, { start: event.target.value === "" ? Number.NaN : Number(event.target.value) })} />
+                <input type="number" min={0} max={duration || undefined} step={0.01} value={segment.start}
+                  onChange={event => update(index, { start: event.target.value })} />
               </label>
               <label>{tr("End (seconds)", "จบ (วินาที)")}
-                <input type="number" min={0} max={duration || undefined} step={0.1} value={Number.isFinite(segment.end) ? segment.end : ""}
-                  onChange={event => update(index, { end: event.target.value === "" ? Number.NaN : Number(event.target.value) })} />
+                <input type="number" min={0} max={duration || undefined} step={0.01} value={segment.end}
+                  onChange={event => update(index, { end: event.target.value })} />
               </label>
-              <button type="button" onClick={() => setDraft(items => items.filter((_, i) => i !== index))}>{tr("Remove segment", "ลบท่อน")}</button>
-            </div>
+              <button type="button" onClick={() => setDraft(items => items?.filter((_, i) => i !== index) ?? null)}>{tr("Remove segment", "ลบท่อน")}</button>
+            </fieldset>
           ))}
           <div className="yp-highlight-editor__actions">
             <button type="button" onClick={addSegment} disabled={!duration}>{tr("Add segment at current time", "เพิ่มท่อน ณ เวลาปัจจุบัน")}</button>
-            <button type="button" onClick={() => setOpen(false)}>{tr("Cancel", "ยกเลิก")}</button>
+            <button type="button" onClick={() => setDraft(null)}>{tr("Cancel", "ยกเลิก")}</button>
             <button type="button" onClick={save} disabled={!valid}>{tr("Save changes", "บันทึกการแก้ไข")}</button>
             {!valid && <small role="alert">{tr("Check the start and end: values must be non-negative, end must be after start, and within the video duration.", "ตรวจเวลาเริ่มและเวลาจบ: ต้องไม่ติดลบ เวลาจบต้องมากกว่าเวลาเริ่มและไม่เกินความยาวคลิป")}</small>}
           </div>

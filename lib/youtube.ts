@@ -8,9 +8,11 @@ export interface VideoItem {
   thumbnail: string;
   durationSec: number;
   category?: "follow" | "tutorial" | "other";
+  practiceType?: PracticeVideoType;
 }
 
-export type SearchMode = "all" | "follow" | "tutorial";
+export type PracticeVideoType = "practice" | "performance" | "music";
+export type SearchMode = "all" | "follow" | "tutorial" | PracticeVideoType;
 
 // ชนิดขั้นต่ำของ YT.Player ที่เราใช้ (ไม่ต้องติดตั้ง @types/youtube)
 export interface YTPlayer {
@@ -19,7 +21,10 @@ export interface YTPlayer {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   getCurrentTime(): number;
   getDuration(): number;
+  getPlayerState(): number;
+  getVolume(): number;
   setVolume(volume: number): void;
+  isMuted(): boolean;
   mute(): void;
   unMute(): void;
   setPlaybackRate(rate: number): void;
@@ -28,6 +33,7 @@ export interface YTPlayer {
   setPlaybackQuality(quality: string): void;
   getPlaybackQuality(): string;
   getAvailableQualityLevels(): string[];
+  cueVideoById(arg: { videoId: string; startSeconds: number }): void;
   loadVideoById(
     arg: string | { videoId: string; startSeconds?: number; suggestedQuality?: string },
   ): void;
@@ -38,7 +44,12 @@ export interface YTEvent {
   data: number;
 }
 
-export const YT_STATE = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 } as const;
+export const YT_STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 } as const;
+
+export function youtubePlaybackStart(time: number, duration: number, restartAt = 0): number {
+  if (duration > 0 && time >= duration - Math.min(.05, duration / 2)) return restartAt;
+  return Number.isFinite(time) ? Math.max(0, time) : restartAt;
+}
 
 declare global {
   interface Window {

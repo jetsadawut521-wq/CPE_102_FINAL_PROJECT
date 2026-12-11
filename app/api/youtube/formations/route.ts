@@ -1,13 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { currentUser, sameOrigin } from "@/lib/session";
+import { readOriginalFormation, saveFirstAutomaticFormation } from "@/lib/analysis-store";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const reasons = new Set(["timeout", "download-timeout", "download-failed", "download-rejected", "decode-failed",
   "dependency-missing", "tool-missing", "analysis-failed", "invalid-result", "invalid-stage-corners"]);
 
 export async function POST(req: NextRequest) {
+  if (!sameOrigin(req)) return NextResponse.json({ error: "คำขอไม่ถูกต้อง" }, { status: 403 });
   const videoId = req.nextUrl.searchParams.get("v") ?? "";
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return NextResponse.json({ error: "id คลิปไม่ถูกต้อง" }, { status: 400 });
+  const original = readOriginalFormation(videoId);
+  if (original) return NextResponse.json({ status: "ready", saved: true, ...original });
   let body: { stageCorners?: Array<{ x: number; y: number }> };
   try {
     body = await req.json();
@@ -30,17 +36,27 @@ export async function POST(req: NextRequest) {
     }
     url.pathname = `/formations/${videoId}`;
     url.search = "";
-    const response = await fetch(url, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(5000), redirect: "error",
+    const response = await fetch(url, { method: "POST", cache: "no-store", signal: AbortSignal.any([req.signal, AbortSignal.timeout(5000)]), redirect: "error",
       headers: { "Content-Type": "application/json", ...(process.env.AUDIO_ANALYSIS_TOKEN ? { Authorization: `Bearer ${process.env.AUDIO_ANALYSIS_TOKEN}` } : {}) },
       body: JSON.stringify({ stageCorners: corners }) });
-    if (response.status === 429) return NextResponse.json({ status: "busy", engine: "formation-v15", formations: [] });
+    if (response.status === 429) return NextResponse.json({ status: "busy", engine: "formation-v18", formations: [] });
     if (!response.ok) throw new Error("Formation service unavailable");
     const data = await response.json();
     if (!["queued", "processing", "ready", "failed"].includes(data.status)) throw new Error("Invalid formation job response");
     const formations = data.status === "ready" && Array.isArray(data.formations) ? data.formations : [];
-    return NextResponse.json({ status: data.status, engine: "formation-v15",
+    let saved: ReturnType<typeof saveFirstAutomaticFormation> = null;
+    if (formations.length && !req.signal.aborted) {
+      try {
+        const user = await currentUser();
+        saved = saveFirstAutomaticFormation.immediate(videoId, { formations, stageCorners: corners }, user?.id ?? null);
+      } catch (error) {
+        console.error("Could not save automatic formation", error);
+      }
+    }
+    if (data.status === "ready" && !saved) return NextResponse.json({ status: "failed", reason: "invalid-result", formations: [] });
+    return NextResponse.json({ status: data.status, saved: Boolean(saved), engine: "formation-v18",
       ...(data.stage ? { stage: data.stage } : {}),
-      ...(data.status === "failed" && reasons.has(data.reason) ? { reason: data.reason } : {}), formations });
+      ...(data.status === "failed" && reasons.has(data.reason) ? { reason: data.reason } : {}), formations: saved?.formations ?? [] });
   } catch {
     return NextResponse.json({ status: "failed", reason: "worker-unavailable", formations: [] });
   }

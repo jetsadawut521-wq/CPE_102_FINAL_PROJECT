@@ -21,6 +21,7 @@ spec.loader.exec_module(worker)
 class JobsTest(unittest.TestCase):
     def setUp(self):
         worker.JOBS.clear()
+        worker.FORMATION_JOBS.clear()
         self.cache = tempfile.TemporaryDirectory()
         patch.object(worker, "CACHE_DIR", Path(self.cache.name)).start()
         self.pool = patch.object(worker, "POOL", Mock()).start()
@@ -36,9 +37,9 @@ class JobsTest(unittest.TestCase):
         patch.stopall()
         self.cache.cleanup()
 
-    def post(self, path, token="test-secret"):
+    def post(self, path, token="test-secret", data=b""):
         request = Request(f"http://127.0.0.1:{self.server.server_port}" + path,
-                          data=b"", headers={"Authorization": "Bearer " + token}, method="POST")
+                          data=data, headers={"Authorization": "Bearer " + token}, method="POST")
         try:
             with urlopen(request) as response:
                 return response.status, json.load(response)
@@ -64,6 +65,37 @@ class JobsTest(unittest.TestCase):
         worker.JOBS["RXQCY_zxz-E"] = {"status": "failed", "updated": time.time() - 301}
         self.assertEqual(self.post("/jobs/RXQCY_zxz-E")[1]["status"], "queued")
         self.pool.submit.assert_called_once()
+
+    def test_formation_poll_renews_lease_and_cancelled_job_can_restart(self):
+        video_id = "RXQCY_zxz-E"
+        corners = [{"x": x, "y": y} for x, y in [(0, 0), (1, 0), (1, 1), (0, 1)]]
+        body = json.dumps({"stageCorners": corners}).encode()
+        with patch.object(worker, "FORMATION_POOL") as formation_pool:
+            self.assertEqual(self.post(f"/formations/{video_id}", data=body)[1]["status"], "queued")
+            args = formation_pool.submit.call_args.args[1:]
+            job_key = args[1]
+            worker.FORMATION_JOBS[job_key]["lastRequested"] = time.time() - worker.LEASE_SECONDS - 1
+            response = self.post(f"/formations/{video_id}", data=body)[1]
+            self.assertNotIn("lastRequested", response)
+            self.assertFalse(worker.abandoned(job_key, worker.FORMATION_JOBS))
+            formation_pool.submit.assert_called_once()
+            worker.FORMATION_JOBS[job_key]["lastRequested"] -= worker.LEASE_SECONDS + 1
+            worker.run_formation_job(*args)
+            self.assertEqual(worker.FORMATION_JOBS[job_key]["reason"], "cancelled")
+            self.assertEqual(self.post(f"/formations/{video_id}", data=body)[1]["status"], "queued")
+
+    def test_formation_stops_the_running_subprocess_when_viewers_leave(self):
+        now = time.time()
+        job_key = "RXQCY_zxz-E:scope"
+        worker.FORMATION_JOBS[job_key] = {"status": "queued", "lastRequested": now}
+        process = Mock()
+        process.communicate.side_effect = subprocess.TimeoutExpired("formation", 1)
+        with patch.object(worker, "abandoned", side_effect=[False, False, True]), \
+                patch.object(worker.subprocess, "Popen", return_value=process), \
+                patch.object(worker, "stop_process") as stop:
+            worker.run_formation_job("RXQCY_zxz-E", job_key, [], "scope")
+        stop.assert_called_once_with(process)
+        self.assertEqual(worker.FORMATION_JOBS[job_key]["reason"], "cancelled")
 
     def test_runner_error_is_not_a_success_or_a_leaked_exception(self):
         with patch.object(worker.subprocess, "Popen", side_effect=OSError("sensitive path")):
@@ -101,7 +133,7 @@ class JobsTest(unittest.TestCase):
     def test_running_abandoned_job_is_terminated_and_does_not_cache_fake_success(self):
         process = Mock()
         process.communicate.side_effect = subprocess.TimeoutExpired("test", 1)
-        with patch.object(worker, "abandoned", side_effect=[False, True]), \
+        with patch.object(worker, "abandoned", side_effect=[False, False, True]), \
              patch.object(worker.subprocess, "Popen", return_value=process), \
              patch.object(worker, "stop_process") as stop:
             worker.run_job("RXQCY_zxz-E")

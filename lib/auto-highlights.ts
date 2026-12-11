@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { selectHighlightProposal, retainDisplayedHighlights } from "./audio-highlights";
 import type { AutoSegment, HighlightsResponse } from "@/lib/highlight-analysis";
-import { hasEditedHighlights, readSavedHighlights, saveAnalyzedHighlights, saveEditedHighlights } from "@/lib/analysis-storage";
+import { hasEditedHighlights, hasFinalHighlights, readSavedHighlights, saveAnalyzedHighlights, saveEditedHighlights, syncAnalysis } from "@/lib/analysis-storage";
 
 type Status = "idle" | "loading" | "ready" | "none" | "error";
 
@@ -36,6 +36,20 @@ export function useAutoHighlights(videoId: string | undefined): {
 } {
   const [audio, setAudio] = useState<{ id: string; segments: AutoSegment[]; pending: boolean; status: string; stage?: string; engine?: string; failureReason?: string }>({ id: "", segments: [], pending: false, status: "idle" });
   const [state, setState] = useState<State>({ status: "idle", segments: NO_SEGMENTS });
+  const [published, setPublished] = useState<{ id: string; segments: AutoSegment[] }>();
+  useEffect(() => {
+    if (!videoId) return;
+    const apply = () => {
+      if (hasFinalHighlights(videoId)) setPublished({ id: videoId, segments: readSavedHighlights(videoId) ?? NO_SEGMENTS });
+    };
+    apply();
+    const onSync = (event: Event) => {
+      if ((event as CustomEvent<string[]>).detail.includes(videoId)) apply();
+    };
+    window.addEventListener("muverse:analysis-synced", onSync);
+    return () => window.removeEventListener("muverse:analysis-synced", onSync);
+  }, [videoId]);
+
   const [shown, setShown] = useState<{ id?: string; segments: AutoSegment[] }>({ segments: NO_SEGMENTS });
 
   useEffect(() => {
@@ -49,19 +63,12 @@ export function useAutoHighlights(videoId: string | undefined): {
       setState({ id: videoId, status: segments.length ? "ready" : "none", ...result });
       return;
     }
-    const cached = cache.get(videoId);
-    if (cached) {
-      setState({ id: videoId, status: cached.segments.length > 0 ? "ready" : "none", ...cached });
+    const saved = readSavedHighlights(videoId) ?? cache.get(videoId)?.segments ?? NO_SEGMENTS;
+    if (hasFinalHighlights(videoId)) {
+      setState({ id: videoId, status: saved.length ? "ready" : "none", segments: saved });
       return;
     }
-    const saved = readSavedHighlights(videoId);
-    if (saved) {
-      const result: Result = { segments: saved };
-      cache.set(videoId, result);
-      setState({ id: videoId, status: saved.length > 0 ? "ready" : "none", ...result });
-      return;
-    }
-    setState({ id: videoId, status: "loading", segments: NO_SEGMENTS });
+    setState({ id: videoId, status: "loading", segments: saved });
     const ac = new AbortController();
     fetch(`/api/youtube/highlights?v=${encodeURIComponent(videoId)}`, { signal: AbortSignal.any([ac.signal, AbortSignal.timeout(30000)]) })
       .then(async (r) => {
@@ -91,10 +98,7 @@ export function useAutoHighlights(videoId: string | undefined): {
       setAudio({ id: videoId, segments: [], pending: false, status: "edited" });
       return;
     }
-    // Keep saved hooks, but a saved dance break should not suppress hook analysis.
-    const saved = readSavedHighlights(videoId);
-    const savedHasHook = saved?.some(segment => segment.kind !== "dance-break") ?? false;
-    if (saved !== null && savedHasHook) {
+    if (hasFinalHighlights(videoId)) {
       setAudio({ id: videoId, segments: [], pending: false, status: "saved" });
       return;
     }
@@ -131,9 +135,22 @@ export function useAutoHighlights(videoId: string | undefined): {
       source: state.id === videoId ? state.source : undefined },
   ), [videoId, state.id, state.segments, state.source, audio.id, audio.segments, audio.engine, audio.pending]);
 
+  useEffect(() => {
+    if (!videoId || hasFinalHighlights(videoId) || hasEditedHighlights(videoId) ||
+        state.id !== videoId || state.status === "loading" || audio.id !== videoId || audio.pending) return;
+    const ac = new AbortController();
+    void fetch(`/api/youtube/highlights?v=${encodeURIComponent(videoId)}`, {
+      method: "POST", signal: ac.signal,
+    }).then((response) => {
+      if (response.ok && !ac.signal.aborted) return syncAnalysis([videoId], { force: true });
+    }).catch(() => {});
+    return () => ac.abort();
+  }, [videoId, state.id, state.status, audio.id, audio.pending]);
+
   const manualSegments = videoId ? editedCache.get(videoId) : undefined;
+  const mainSegments = published?.id === videoId ? published?.segments : undefined;
   const previous = shown.id === videoId ? shown.segments : (videoId && displayedCache.get(videoId)) || NO_SEGMENTS;
-  const segments = useMemo(() => manualSegments ?? retainDisplayedHighlights(previous, proposed), [manualSegments, previous, proposed]);
+  const segments = useMemo(() => manualSegments ?? mainSegments ?? retainDisplayedHighlights(previous, proposed), [manualSegments, mainSegments, previous, proposed]);
   useEffect(() => {
     if (!videoId) return;
     const edited = editedCache.get(videoId);
@@ -157,7 +174,7 @@ export function useAutoHighlights(videoId: string | undefined): {
       }
     }
     setShown(old => old.id === videoId && old.segments === accepted ? old : { id: videoId, segments: accepted });
-  }, [videoId, proposed]);
+  }, [videoId, proposed, audio.id, audio.pending]);
 
   const saveEdits = useCallback((segments: AutoSegment[]) => {
     if (!videoId) return;

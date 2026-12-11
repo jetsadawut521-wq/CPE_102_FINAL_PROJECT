@@ -201,6 +201,100 @@ def repeated_sections(data, duration, diagnostics=None, similarity_threshold=0.7
              "label": "chorus"} for a, b in refine_boundaries(best["spans"], novelty, energy)]
 
 
+def estimate_tempo_and_start(samples, rate=RATE):
+    """Estimate BPM, song start time, and first beat offset from mono audio samples."""
+    if len(samples) < rate * 8 or not np.isfinite(samples).all():
+        return None
+
+    hop = 128  # 16ms at 8000 Hz -> 62.5 fps onset resolution
+    nperseg = 512
+    _, times, spectrum = stft(samples, fs=rate, nperseg=nperseg, noverlap=nperseg - hop,
+                              boundary=None, padded=False)
+    if len(times) < 64:
+        return None
+
+    mag = np.abs(spectrum).astype(np.float32)
+    freqs = np.fft.rfftfreq(nperseg, 1 / rate)
+    band = (freqs >= 60) & (freqs <= 3500)
+    if not band.any():
+        return None
+
+    log_mag = np.log1p(mag[band] * 10.0)
+    flux = np.maximum(0.0, np.diff(log_mag, axis=1, prepend=log_mag[:, :1])).sum(axis=0)
+    rms = np.sqrt(np.mean(mag[band] ** 2, axis=0))
+
+    peak_rms = float(np.percentile(rms, 90)) if len(rms) else 0.0
+    if peak_rms <= 1e-7:
+        return None
+
+    # Find song start: first sustained region above 12% of 90th-percentile RMS (~0.25s)
+    active = rms >= peak_rms * 0.12
+    sustained = uniform_filter1d(active.astype(np.float32), size=max(1, round(0.25 * rate / hop))) > 0.6
+    start_idx = int(np.argmax(sustained)) if sustained.any() else 0
+    song_start_sec = round(float(times[start_idx]), 3)
+
+    # Estimate BPM via onset-flux autocorrelation over 60..190 BPM (preferring 80..160)
+    fps = rate / hop
+    env = flux[start_idx:]
+    if len(env) < int(fps * 6):
+        env = flux
+    env = env - float(np.mean(env))
+    if float(np.std(env)) <= 1e-7:
+        return None
+
+    n_fft = 1 << int(np.ceil(np.log2(len(env) * 2)))
+    spec = np.fft.rfft(env, n=n_fft)
+    acf = np.fft.irfft(spec * np.conj(spec), n=n_fft)[:len(env)]
+    if acf[0] <= 0:
+        return None
+    acf = acf / acf[0]
+
+    min_lag = max(1, int(round(fps * 60.0 / 190.0)))
+    max_lag = min(len(acf) - 1, int(round(fps * 60.0 / 60.0)))
+    if max_lag <= min_lag + 2:
+        return None
+
+    lags = np.arange(min_lag, max_lag + 1)
+    bpms = 60.0 * fps / lags
+    # Gentle prior favoring common dance tempos (85..155 BPM) to reduce half/double-time errors
+    prior = np.exp(-0.5 * ((bpms - 120.0) / 45.0) ** 2)
+    scored = acf[lags] * (0.75 + 0.25 * prior)
+    best_pos = int(np.argmax(scored))
+    best_lag = float(lags[best_pos])
+
+    # Parabolic interpolation around best_lag
+    if 0 < best_pos < len(scored) - 1:
+        y0, y1, y2 = scored[best_pos - 1], scored[best_pos], scored[best_pos + 1]
+        denom = y0 - 2 * y1 + y2
+        if abs(denom) > 1e-9:
+            best_lag += 0.5 * (y0 - y2) / denom
+
+    bpm = int(round(min(240.0, max(40.0, 60.0 * fps / best_lag))))
+
+    # Align Beat 1 phase near song_start_sec by maximizing onset flux over 8-beat comb
+    beat_period = 60.0 / bpm
+    search_end_sec = min(float(times[-1]), song_start_sec + beat_period * 2.0)
+    step_sec = 0.01
+    candidates = np.arange(song_start_sec, search_end_sec + 1e-6, step_sec)
+    best_offset = song_start_sec
+    best_score = -1.0
+    for t0 in candidates:
+        grid_times = t0 + np.arange(8) * beat_period
+        grid_idx = np.rint((grid_times - float(times[0])) * fps).astype(int)
+        valid = grid_idx[(grid_idx >= 0) & (grid_idx < len(flux))]
+        if len(valid):
+            score = float(flux[valid].sum())
+            if score > best_score:
+                best_score = score
+                best_offset = float(t0)
+
+    return {
+        "bpm": bpm,
+        "firstBeatSec": round(best_offset, 3),
+        "songStartSec": song_start_sec,
+    }
+
+
 def analyze_file(path, root=None):
     if root is not None:
         (root / "stage").write_text("decoding")
@@ -212,4 +306,8 @@ def analyze_file(path, root=None):
         (root / "stage").write_text("analyzing")
     diagnostics = {}
     segments = repeated_sections(data, len(samples) / RATE, diagnostics)
-    return {"engine": "fast", "segments": segments, "diagnostics": diagnostics}
+    tempo = estimate_tempo_and_start(samples, RATE)
+    result = {"engine": "fast", "segments": segments, "diagnostics": diagnostics}
+    if tempo is not None:
+        result["tempo"] = tempo
+    return result

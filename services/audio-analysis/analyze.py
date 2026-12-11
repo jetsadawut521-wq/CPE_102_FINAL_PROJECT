@@ -73,7 +73,13 @@ def analyze_file(audio, root):
     finally:
         for name, original in originals.items():
             setattr(pipeline, name, original)
-    return {"engine": "full", "segments": [dict(start=s.start, end=s.end, label=s.label) for s in result.segments]}
+    payload = {"engine": "full", "segments": [dict(start=s.start, end=s.end, label=s.label) for s in result.segments]}
+    bpm = getattr(result, "bpm", None)
+    downbeats = getattr(result, "downbeats", None) or getattr(result, "beats", None) or []
+    if isinstance(bpm, (int, float)) and 40 <= bpm <= 240:
+        first_beat = round(float(downbeats[0]), 3) if len(downbeats) else 0.0
+        payload["tempo"] = {"bpm": int(round(bpm)), "firstBeatSec": max(0.0, first_beat), "songStartSec": max(0.0, first_beat)}
+    return payload
 
 
 def failure_reason(error, stage):

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "../components/formation-projects.css";
 
 export const metadata: Metadata = {
   title: "Muverse",

@@ -28,7 +28,7 @@ CACHE_DIR = Path(os.environ.get("AUDIO_ANALYSIS_CACHE", str(Path.home() / ".cach
 ENGINE = os.environ.get("AUDIO_ANALYSIS_ENGINE", "fast")
 if ENGINE not in ("fast", "full"):
     raise ValueError("AUDIO_ANALYSIS_ENGINE must be fast or full")
-LEASE_SECONDS = 8 if ENGINE == "fast" else 30
+LEASE_SECONDS = 8
 JOB_TIMEOUT = 27 if ENGINE == "fast" else 180
 STAGES = {"downloading", "decoding", "separating", "features", "loading-model", "analyzing",
           "extracting-frames", "tracking-dancers", "projecting-floor"}
@@ -78,6 +78,17 @@ def cpu_threads():
     return max(1, min(available, requested))
 
 
+def valid_tempo(value):
+    if not isinstance(value, dict):
+        return False
+    bpm = value.get("bpm")
+    first_beat = value.get("firstBeatSec")
+    song_start = value.get("songStartSec")
+    return (isinstance(bpm, (int, float)) and math.isfinite(bpm) and 40 <= bpm <= 240 and
+            isinstance(first_beat, (int, float)) and math.isfinite(first_beat) and 0 <= first_beat <= 900 and
+            isinstance(song_start, (int, float)) and math.isfinite(song_start) and 0 <= song_start <= 900)
+
+
 def valid_segments(value):
     if not isinstance(value, list) or len(value) > 200:
         return False
@@ -90,7 +101,7 @@ def valid_segments(value):
 def formation_cache_path(video_id, calibration_key):
     # Keep calibrated floor projections separate from older algorithms and from
     # runs that use different stage corners.
-    return CACHE_DIR / f"formation-v26-{video_id}-{calibration_key}.json"
+    return CACHE_DIR / f"formation-v44-{video_id}-{calibration_key}.json"
 
 
 def read_formation_cache(video_id, calibration_key):
@@ -125,6 +136,12 @@ def valid_formations(formations):
 
 
 def run_formation_job(video_id, job_key, stage_corners, calibration_key):
+    if abandoned(job_key, FORMATION_JOBS):
+        with LOCK:
+            FORMATION_JOBS[job_key] = {"status": "failed", "reason": "cancelled", "updated": time.time()}
+        print(f"[formation] {video_id}: cancelled before starting", flush=True)
+        return
+    last_stage = "downloading"
     with LOCK:
         job = FORMATION_JOBS.get(job_key, {})
         job.update(status="processing", stage="downloading", updated=time.time())
@@ -134,11 +151,20 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
     errors = None
     download_lock_held = False
     began = time.monotonic()
+    last_report = began
+    print(f"[formation] {video_id}: starting (elapsed 0.0s)", flush=True)
     try:
         root = Path(tempdir.name)
         errors = (root / "worker.log").open("w+b")
-        DOWNLOAD_LOCK.acquire()
+        while not DOWNLOAD_LOCK.acquire(timeout=1):
+            if abandoned(job_key, FORMATION_JOBS):
+                raise RuntimeError("cancelled")
+            print(f"[formation] {video_id}: waiting for download slot (elapsed {time.monotonic() - began:.1f}s)", flush=True)
         download_lock_held = True
+        if abandoned(job_key, FORMATION_JOBS):
+            raise RuntimeError("cancelled")
+        last_report = time.monotonic()
+        print(f"[formation] {video_id}: downloading (elapsed {last_report - began:.1f}s)", flush=True)
         env = os.environ.copy()
         threads = str(cpu_threads())
         env["FORMATION_THREADS"] = threads
@@ -153,14 +179,21 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
                 output, _ = process.communicate(timeout=1)
                 break
             except subprocess.TimeoutExpired:
+                if abandoned(job_key, FORMATION_JOBS):
+                    raise RuntimeError("cancelled")
                 stage = read_stage(root)
+                now = time.monotonic()
                 if stage:
                     with LOCK:
                         FORMATION_JOBS[job_key]["stage"] = stage
                     if stage != "downloading" and download_lock_held:
                         DOWNLOAD_LOCK.release()
                         download_lock_held = False
-                if time.monotonic() - began > FORMATION_JOB_TIMEOUT:
+                current_stage = stage or last_stage
+                if current_stage != last_stage or now - last_report >= 5:
+                    print(f"[formation] {video_id}: {current_stage} (elapsed {now - began:.1f}s)", flush=True)
+                    last_stage, last_report = current_stage, now
+                if now - began > FORMATION_JOB_TIMEOUT:
                     raise RuntimeError("timeout")
         if process.returncode:
             try:
@@ -172,13 +205,13 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
         result = json.loads(output.decode().strip().splitlines()[-1])
         if not valid_formations(result.get("formations")):
             raise RuntimeError("invalid-result")
-        job = {"status": "ready", "engine": "formation-v15", "formations": result["formations"]}
+        job = {"status": "ready", "engine": "formation-v18", "formations": result["formations"]}
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         formation_cache_path(video_id, calibration_key).write_text(json.dumps(job, separators=(",", ":")))
     except Exception as error:
         if process is not None:
             stop_process(process)
-        reason = str(error) if str(error) in FORMATION_ERRORS else "analysis-failed"
+        reason = str(error) if str(error) in FORMATION_ERRORS | {"cancelled"} else "analysis-failed"
         job = {"status": "failed", "reason": reason, "stage": read_stage(Path(tempdir.name)) or "unknown"}
     finally:
         if download_lock_held:
@@ -186,7 +219,7 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
         if errors is not None:
             errors.seek(max(0, errors.seek(0, 2) - 4096))
             tail = errors.read().decode("utf-8", errors="replace")
-            if job.get("status") == "failed":
+            if job.get("status") == "failed" and job.get("reason") != "cancelled":
                 tail = re.sub(r"https?://\S+", "<url>", tail)
                 for line in tail.splitlines()[-6:]:
                     print(f"[formation-error] {video_id}: {line[:500]}", flush=True)
@@ -201,9 +234,10 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
     print(f"[formation] {video_id}: {job['status']} ({time.monotonic() - began:.1f}s) {job.get('reason', '')}", flush=True)
 
 
-def abandoned(video_id):
+def abandoned(job_key, jobs=JOBS):
     with LOCK:
-        return time.time() - JOBS.get(video_id, {}).get("lastRequested", time.time()) > LEASE_SECONDS
+        now = time.time()
+        return now - jobs.get(job_key, {}).get("lastRequested", now) > LEASE_SECONDS
 
 
 def stop_process(process):
@@ -249,8 +283,12 @@ def run_job(video_id):
         for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "AUDIO_ANALYSIS_THREADS"):
             env[name] = threads
         errors = (root / "worker.log").open("w+b")
-        DOWNLOAD_LOCK.acquire()
+        while not DOWNLOAD_LOCK.acquire(timeout=1):
+            if abandoned(video_id):
+                raise RuntimeError("cancelled")
         download_lock_held = True
+        if abandoned(video_id):
+            raise RuntimeError("cancelled")
         process = subprocess.Popen([sys.executable, str(RUNNER), video_id, str(root)],
                                    stdout=subprocess.PIPE, stderr=errors, env=env,
                                    start_new_session=(os.name != "nt"))
@@ -308,6 +346,8 @@ def run_job(video_id):
                        and isinstance(v, (str, int))}
             print(f"[audio] {video_id}: fast summary {json.dumps(summary)}", flush=True)
         job = {"status": "ready", "engine": ENGINE, "segments": result["segments"]}
+        if valid_tempo(result.get("tempo")):
+            job["tempo"] = result["tempo"]
     except Exception as error:
         if process is not None:
             stop_process(process)
@@ -414,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             now = time.time()
             for key, job in list(FORMATION_JOBS.items()):
-                ttl = 15 if job["status"] == "failed" else FORMATION_CACHE_TTL
+                ttl = failure_ttl(job) if job["status"] == "failed" else FORMATION_CACHE_TTL
                 if job["status"] in ("ready", "failed") and now - job["updated"] > ttl:
                     del FORMATION_JOBS[key]
             if job_key not in FORMATION_JOBS:
@@ -423,11 +463,16 @@ class Handler(BaseHTTPRequestHandler):
                     FORMATION_JOBS[job_key] = {**cached, "updated": now}
             if job_key not in FORMATION_JOBS:
                 if sum(job["status"] in ("queued", "processing") for job in FORMATION_JOBS.values()) >= 2:
-                    return self.respond(429, {"status": "busy", "engine": "formation-v15"})
-                FORMATION_JOBS[job_key] = {"status": "queued", "stage": "downloading", "updated": now}
+                    return self.respond(429, {"status": "busy", "engine": "formation-v18"})
+                FORMATION_JOBS[job_key] = {"status": "queued", "stage": "downloading", "updated": now, "lastRequested": now}
+                print(f"[formation] {video_id}: queued", flush=True)
                 FORMATION_POOL.submit(run_formation_job, video_id, job_key, stage_corners, calibration_key)
             job = FORMATION_JOBS[job_key]
-            result = {key: value for key, value in job.items() if key != "updated"}
+            if job["status"] in ("queued", "processing"):
+                job["lastRequested"] = now
+            result = {key: value for key, value in job.items() if key not in ("updated", "lastRequested")}
+        if result["status"] == "ready":
+            print(f"[formation] {video_id}: returning saved result", flush=True)
         self.respond(200, result)
 
 

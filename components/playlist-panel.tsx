@@ -22,7 +22,7 @@ interface Props {
   playingFromSelected: boolean;
   /** id คลิปที่กดหัวใจไว้แล้ว */
   likedIds: Set<string>;
-  onToggleLike: (video: VideoItem) => void;
+  onToggleLike?: (video: VideoItem) => void;
   mode: PlayMode;
   onModeChange: (mode: PlayMode) => void;
   onExitPlaylist: () => void;
@@ -87,12 +87,7 @@ function Cover({ playlist, size }: { playlist: Playlist; size: number }) {
   return (
     <span className={`pl-cover${liked ? " pl-cover--liked" : ""}`} style={box}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" onLoad={(event) => {
-        const image = event.currentTarget;
-        if (image.closest(".pl-lib-row") && image.naturalWidth && image.naturalHeight) {
-          image.parentElement?.style.setProperty("aspect-ratio", `${image.naturalWidth} / ${image.naturalHeight}`);
-        }
-      }} />
+      <img src={src} alt="" />
       {liked
         ? <span className="pl-cover-pin" title="Pinned favorite" aria-hidden="true">📌</span>
         : <span className="pl-cover-mark" style={{ backgroundColor: playlist.color ?? DEFAULT_PLAYLIST_COLOR }} aria-hidden="true">{playlist.icon ?? DEFAULT_PLAYLIST_ICON}</span>}
@@ -315,16 +310,16 @@ export default function PlaylistPanel({
                   <span className="pl-title"><strong className="youtube-origin">{v.title}</strong><br /><span className="pl-meta youtube-origin">{v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</span></span>
                   <span className="pl-row-actions">
                     <button type="button" className="pl-row-play" onClick={() => onPlay(v)} aria-label={`${th ? "เล่น" : "Play"} ${v.title}`} title={th ? "เล่น" : "Play"}><PlayIcon size={23} /></button>
-                    <details className="pl-row-menu">
+                    {(!readOnly || onToggleLike) && <details className="pl-row-menu">
                       <summary aria-label={`${th ? "ตัวเลือกเพิ่มเติมสำหรับ" : "More options for"} ${v.title}`} title={th ? "ตัวเลือกเพิ่มเติม" : "More options"}>···</summary>
                       <div className="pl-row-menu-popover">
                         <strong>{th ? "ตัวเลือกคลิป" : "Clip options"}</strong>
                         {!readOnly && <><button type="button" disabled={i === 0} onClick={() => onMove(i, -1)}>{th ? "เลื่อนขึ้น" : "Move up"}</button>
                         <button type="button" disabled={i === detail.items.length - 1} onClick={() => onMove(i, 1)}>{th ? "เลื่อนลง" : "Move down"}</button></>}
-                        <button type="button" onClick={() => onToggleLike(v)}>{likedIds.has(v.id) ? (th ? "นำออกจากคลิปที่ถูกใจ" : "Remove from liked clips") : (th ? "เพิ่มในคลิปที่ถูกใจ" : "Add to liked clips")}</button>
+                        {onToggleLike && <button type="button" onClick={() => onToggleLike(v)}>{likedIds.has(v.id) ? (th ? "นำออกจากคลิปที่ถูกใจ" : "Remove from liked clips") : (th ? "เพิ่มในคลิปที่ถูกใจ" : "Add to liked clips")}</button>}
                         {!isLiked && !readOnly && <button type="button" className="pl-menu-danger" onClick={() => onRemove(v.id)}>{th ? "นำออกจากเพลย์ลิสต์" : "Remove from playlist"}</button>}
                       </div>
-                    </details>
+                    </details>}
                   </span>
                 </li>
               );

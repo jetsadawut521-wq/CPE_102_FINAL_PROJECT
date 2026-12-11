@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 interface VideoInfoData {
   title: string;
@@ -16,11 +16,12 @@ interface VideoInfoProps {
   fallbackTitle: string;
   fallbackChannel: string;
   language?: string;
+  actions?: ReactNode;
 }
 
 const countFormat = new Intl.NumberFormat("th-TH");
 
-export default function VideoInfo({ videoId, fallbackTitle, fallbackChannel, language = "English" }: VideoInfoProps) {
+export default function VideoInfo({ videoId, fallbackTitle, fallbackChannel, language = "English", actions }: VideoInfoProps) {
   const th = language === "ไทย";
   const [info, setInfo] = useState<VideoInfoData | null>(null);
   const [error, setError] = useState("");
@@ -50,7 +51,7 @@ export default function VideoInfo({ videoId, fallbackTitle, fallbackChannel, lan
   const hasMore = description.length > 260;
 
   return (
-    <section className="video-info" aria-label={th ? "ข้อมูลคลิป" : "Video information"}>
+    <section className={`video-info${actions ? " video-info--with-actions" : ""}`} aria-label={th ? "ข้อมูลคลิป" : "Video information"}>
       <div className="video-info-heading">
         <div>
           <span className="eyebrow">{th ? "ข้อมูลคลิป" : "VIDEO INFO"}</span>
@@ -62,6 +63,7 @@ export default function VideoInfo({ videoId, fallbackTitle, fallbackChannel, lan
           <span><strong>{info?.likeCount ? countFormat.format(Number(info.likeCount)) : "—"}</strong><small>{th ? "ถูกใจ" : "Likes"}</small></span>
         </div>
       </div>
+      {actions && <div className="video-info-feedback" aria-label={th ? "การตอบสนองต่อคลิป" : "Video feedback actions"}>{actions}</div>}
       {error ? (
         <p className="video-info-note">{error}</p>
       ) : info ? (
