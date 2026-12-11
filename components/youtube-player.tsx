@@ -974,7 +974,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
 
   function openStudioPicker() {
     playerRef.current?.pauseVideo();
-    setChoosingProjectStart(!formationPlan && formationProjects.length === 0);
+    setChoosingProjectStart(formationProjects.length === 0);
     studioPickerRef.current?.showModal();
   }
 
@@ -1677,7 +1677,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                   </div>
                 </div>
                 {onOpenFormationStudio && <button type="button" onClick={openStudioPicker}
-                  aria-haspopup="dialog" className="yp-formation-studio-button">{tr("Formation Studio", "สตูดิโอฟอร์เมชัน")}</button>}
+                  aria-haspopup="dialog" className="yp-formation-studio-button">{tr("Open in Studio", "เปิดใน Studio")}</button>}
               </>}
             </div>
             <section className="yp-metronome-section" aria-label={tr("Metronome", "เมโทรนอม")}>
@@ -1703,7 +1703,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
       {!isFullscreen && !showAnalysisTools && onOpenFormationStudio && (
         <button type="button" className="yp-formation-studio-button"
           aria-haspopup="dialog" onClick={openStudioPicker}>
-          {tr("Formation Studio", "สตูดิโอฟอร์เมชัน")}
+          {tr("Open in Studio", "เปิดใน Studio")}
         </button>
       )}
       {onOpenFormationStudio && <dialog ref={studioPickerRef} className="yp-studio-picker" aria-labelledby="yp-studio-picker-title">
@@ -1717,16 +1717,16 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
             {tr("Copy the formation being shown", "คัดลอกฟอร์เมชันที่กำลังแสดง")}
           </button>
         </> : <>
-        <h2 id="yp-studio-picker-title">{tr("Formation Studio", "สตูดิโอฟอร์เมชัน")}</h2>
-        {(formationPlan || formationProjects.length > 0) && <section className="yp-studio-picker__projects" aria-labelledby="yp-studio-picker-existing">
-          <h3 id="yp-studio-picker-existing">{tr("Existing formations", "ฟอร์เมชันที่บันทึกไว้")}</h3>
+        <h2 id="yp-studio-picker-title">{tr("Open in Studio", "เปิดใน Studio")}</h2>
+        {formationProjects.length > 0 && <section className="yp-studio-picker__projects" aria-labelledby="yp-studio-picker-existing">
+          <h3 id="yp-studio-picker-existing">{tr("My Projects", "โปรเจกต์ของฉัน")}</h3>
           {formationProjects.map((project) => <button key={project.id} type="button" onClick={() => chooseStudioProject(project.id)}>
             {project.name}
           </button>)}
-          {formationPlan && <button type="button" onClick={() => chooseStudioProject(null)}>
-            {tr("Edited clip formation", "ฟอร์เมชันที่แก้ไว้กับคลิป")}
-          </button>}
         </section>}
+        <button type="button" className="yp-studio-picker__new" onClick={() => setChoosingProjectStart(true)}>
+          {tr("+ New project", "+ โปรเจกต์ใหม่")}
+        </button>
         </>}
         <button type="button" onClick={() => studioPickerRef.current?.close()}>{tr("Cancel", "ยกเลิก")}</button>
       </dialog>}

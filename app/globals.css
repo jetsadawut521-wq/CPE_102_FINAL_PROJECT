@@ -1752,6 +1752,8 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
   font-weight: 700;
   cursor: pointer;
 }
+.yp-metronome__confirm { grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px; border:1px solid var(--line); border-radius:12px; background:#fff; color:#202020; }
+.yp-metronome__confirm p { grid-column:1 / -1; margin:0; font-size:.85rem; line-height:1.4; }
 .yp-metronome__nudge {
   display: inline-flex;
   gap: 4px;

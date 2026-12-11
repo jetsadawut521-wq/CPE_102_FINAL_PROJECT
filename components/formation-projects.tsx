@@ -267,6 +267,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
             }} />)}
           </span>
           <strong>{name}</strong>
+          {project.randomDance && <span className="formation-projects__random" title={tr("Used in Random Dance (My Projects mode)", "ใช้ใน Random Dance (โหมด My Projects)")}>★ Random Dance</span>}
           {video.channel && <span>{video.channel}</span>}
           <span>{tr(`Saved · ${plan.length} formations`, `บันทึกแล้ว · ${plan.length} ฟอร์เมชัน`)}</span>
           </button>

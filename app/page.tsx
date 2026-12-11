@@ -764,6 +764,11 @@ export default function Page() {
           if (name === undefined) studioDraftNames.current.delete(draftKey);
           else studioDraftNames.current.set(draftKey, name);
         }}
+        randomDance={Boolean(existingProject?.randomDance)}
+        onToggleRandomDance={existingProject ? () => {
+          setRandomDanceProject(accountId, video.id, existingProject.randomDance ? null : existingProject.id);
+          refreshProjects((revision) => revision + 1);
+        } : undefined}
         onDeleteProject={existingProject ? () => {
           deleteProject(accountId, existingProject.id);
           studioDrafts.current.delete(`${accountId ?? "guest"}:project:${existingProject.id}`);
@@ -1229,7 +1234,7 @@ export default function Page() {
         </div>
       )}
       <nav className="bottom-nav" aria-label={tr("Main navigation", "เมนูหลัก")}>
-        {([["home", tr("Home", "หน้าหลัก")], ["random", tr("Random Dance", "สุ่มเต้น")], ["practice", tr("Practice", "ฝึกเต้น")], ["formation-studio", tr("Formation Studio", "สตูดิโอฟอร์เมชัน")], ["playlists", tr("Playlists", "เพลย์ลิสต์")]] as const).map(([view, label]) => <button type="button" key={view} className={activeView === view ? "active" : ""} onClick={() => navigate(view)} aria-current={activeView === view ? "page" : undefined}><span aria-hidden="true"><NavIcon name={view} /></span><small>{label}</small></button>)}
+        {([["home", tr("Home", "หน้าหลัก")], ["random", tr("Random Dance", "สุ่มเต้น")], ["practice", tr("Practice", "ฝึกเต้น")], ["formation-studio", tr("My Projects", "โปรเจกต์ของฉัน")], ["playlists", tr("Playlists", "เพลย์ลิสต์")]] as const).map(([view, label]) => <button type="button" key={view} className={activeView === view ? "active" : ""} onClick={() => navigate(view)} aria-current={activeView === view ? "page" : undefined}><span aria-hidden="true"><NavIcon name={view} /></span><small>{label}</small></button>)}
       </nav>
     </main>
   );

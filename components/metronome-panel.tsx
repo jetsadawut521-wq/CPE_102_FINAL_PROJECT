@@ -52,6 +52,7 @@ export default function MetronomePanel({
 
   const settingsChanged = useRef(false);
   const personalTempo = useRef<PersonalTempo | null>(null);
+  const [confirmDetect, setConfirmDetect] = useState(false);
   const tapTimesRef = useRef<number[]>([]);
   const getVideoTimeRef = useRef(getVideoTime);
   getVideoTimeRef.current = getVideoTime;
@@ -80,6 +81,7 @@ export default function MetronomePanel({
     setDetectMessage("");
     setActiveBeat(null);
     setBpmDraft(null);
+    setConfirmDetect(false);
     settingsChanged.current = false;
 
     // BPM: ค่าส่วนตัว (ถ้าปรับเอง) ไม่งั้นใช้ค่ากลางจากการวิเคราะห์ครั้งแรก
@@ -385,11 +387,23 @@ export default function MetronomePanel({
               type="button"
               className="yp-metronome__detect"
               disabled={detectStatus === "detecting"}
-              onClick={detectFromAudio}
+              onClick={() => {
+                // Ask first when it would replace the BPM / beat 1 this user set themselves.
+                if (personalTempo.current) setConfirmDetect(true);
+                else void detectFromAudio();
+              }}
+              aria-expanded={confirmDetect || undefined}
               title={tr("Use the audio analyzer to estimate BPM and song start", "ใช้ตัววิเคราะห์เสียงช่วยหา BPM และจุดเริ่มเพลง")}
             >
               {detectStatus === "detecting" ? tr("Detecting…", "กำลังวิเคราะห์…") : tr("Auto-detect BPM", "หา BPM อัตโนมัติ")}
             </button>
+            {confirmDetect && <div className="yp-metronome__confirm" role="alertdialog" aria-labelledby="yp-metronome-confirm-text">
+              <p id="yp-metronome-confirm-text">{tr(
+                "Replace your BPM and beat 1 with the detected values? Your current settings will be removed.",
+                "แทนที่ BPM และจังหวะที่ 1 ที่คุณตั้งไว้ด้วยค่าที่ตรวจได้ไหม? ค่าที่ตั้งไว้จะถูกลบ")}</p>
+              <button type="button" onClick={() => { setConfirmDetect(false); void detectFromAudio(); }}>{tr("Replace", "แทนที่")}</button>
+              <button type="button" autoFocus onClick={() => setConfirmDetect(false)}>{tr("Keep mine", "ใช้ค่าเดิมของฉัน")}</button>
+            </div>}
             <div className="yp-metronome__nudge">
               <button type="button" onClick={() => nudgeOffset(-0.01)} title="-10ms">
                 −10ms

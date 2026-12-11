@@ -57,6 +57,9 @@ interface Props {
   onSave: (plan: FormationSection[], projectName?: string) => void;
   onClose: (destination: "origin" | "practice") => void;
   onDeleteProject?: () => void;
+  /** Saved project only: whether Random Dance uses this project for its clip, and the toggle. */
+  randomDance?: boolean;
+  onToggleRandomDance?: () => void;
 }
 
 interface DraftHistory {
@@ -66,7 +69,7 @@ interface DraftHistory {
   group?: number;
 }
 
-export default function FormationStudio({ videoId, videoTitle, projectName, pendingProjectName, onProjectNameChange, hasSavedProject, enteredFromClip, language, duration: videoDuration, currentTime, volume, analysis, highlights, saved, pendingDraft, onDraftChange, onSave, onClose, onDeleteProject }: Props) {
+export default function FormationStudio({ videoId, videoTitle, projectName, pendingProjectName, onProjectNameChange, hasSavedProject, enteredFromClip, language, duration: videoDuration, currentTime, volume, analysis, highlights, saved, pendingDraft, onDraftChange, onSave, onClose, onDeleteProject, randomDance, onToggleRandomDance }: Props) {
   const tr = (en: string, th: string) => language === "ไทย" ? th : en;
   const projectSaveLabel = hasSavedProject
     ? tr("Save changes", "บันทึกการเปลี่ยนแปลง")
@@ -941,6 +944,11 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
               <button type="button" disabled={!draft.length || scrubbing} onClick={() => { closeMoreActions(true); startFromScratch(); }}>
                 {tr("Start from scratch", "เริ่มจากแผนว่าง")}
               </button>
+              {onToggleRandomDance ? <button type="button" aria-pressed={Boolean(randomDance)} onClick={() => { closeMoreActions(true); onToggleRandomDance(); }}>
+                {randomDance ? tr("★ Used in Random Dance · stop", "★ ใช้ใน Random Dance อยู่ · เลิกใช้") : tr("☆ Use in Random Dance", "☆ ใช้ใน Random Dance")}
+              </button> : <button type="button" disabled title={tr("Save the project first", "บันทึกโปรเจกต์ก่อน")}>
+                {tr("☆ Use in Random Dance (save first)", "☆ ใช้ใน Random Dance (บันทึกก่อน)")}
+              </button>}
               {onDeleteProject && <button className="formation-studio__delete-link" type="button" onClick={() => {
                 closeMoreActions(true);
                 previewControls.current?.pause();
@@ -966,7 +974,7 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
                 {tr("Clip", "คลิป")}
               </button>
               <button type="button" aria-pressed={showOriginal} aria-controls="studio-reference-formation" onClick={() => setShowOriginal((visible) => !visible)}>
-                {tr("Clip formation", "ฟอร์เมชันต้นฉบับ")}
+                Original
               </button>
             </div>
             {!enteredFromClip && <button className="formation-studio__reference-back" type="button" onClick={() => requestExit("practice")}>
