@@ -180,8 +180,10 @@ def download_clip(video_id, root):
                "--ignore-config", *( ["--js-runtimes", "node"] if shutil.which("node") else [] ),
                "--socket-timeout", "15", "--retries", "1", "--extractor-retries", "1", "--fragment-retries", "1",
                "--max-filesize", "250M", "--match-filter", f"duration > 0 & duration <= {MAX_DURATION} & !is_live",
-               # Video only: the formation analysis never uses the audio track.
-               "-f", "bestvideo[height<=480][ext=mp4]/bestvideo[height<=480]/best[height<=480]/best",
+               # Video only (the formation analysis never uses audio). Prefer H.264:
+               # AV1/VP9 at the same size can take several times longer to decode on CPU.
+               "-f", "bestvideo[height<=480][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]/bestvideo[height<=480]"
+                     "/best[height<=480]/best",
                "-o", str(output), f"https://www.youtube.com/watch?v={video_id}"]
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, timeout=180)
     videos = [path for path in root.glob("clip.*") if path.suffix not in (".part", ".ytdl", ".download")]
