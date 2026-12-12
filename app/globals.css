@@ -2068,3 +2068,18 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 .yp-formation-map__dot[data-absent], .formation-studio__dot[data-absent] { opacity:.75; outline:1.5px dashed #6f6f69; outline-offset:1px; }
 .muverse-app .formation-studio__member-absent { flex:none; min-height:0; padding:3px 10px; border-radius:999px!important; font-size:12px; font-weight:700; }
 .muverse-app .formation-studio__member-absent[aria-pressed="true"] { background:#9a9a94!important; color:#111!important; border-color:#9a9a94!important; }
+
+/* Loop button: lime (green) while looping */
+.muverse-app .yp-hl-loop[aria-pressed="true"]:not(:disabled),
+:root[data-theme="dark"] .muverse-app .yp-hl-loop[aria-pressed="true"]:not(:disabled) { background:var(--lime)!important; color:#111!important; }
+
+/* Waveform seek: the whole box is the hit area, not just the thin centre line.
+   The invisible range input's track fills the box; a 28px-wide full-height thumb
+   puts 0:00 and the end exactly over the waveform's 14px side padding. */
+/* input.yp-wave-seek outranks ".yp-track input[type=range] { height:28px }", which shrank the hit area to the middle. */
+.yp-right-media-controls .yp-track--waveform input.yp-wave-seek { height:100%; -webkit-appearance:none; appearance:none; background:transparent; touch-action:pan-y; }
+.yp-right-media-controls .yp-track--waveform .yp-wave-seek::-webkit-slider-runnable-track { height:100%; background:transparent; border:0; }
+.yp-right-media-controls .yp-track--waveform .yp-wave-seek::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:28px; height:54px; border:0; background:transparent; cursor:grab; }
+.yp-right-media-controls .yp-track--waveform .yp-wave-seek::-moz-range-track { height:100%; background:transparent; border:0; }
+.yp-right-media-controls .yp-track--waveform .yp-wave-seek::-moz-range-thumb { width:28px; height:54px; border:0; border-radius:0; background:transparent; cursor:grab; }
+.yp-right-media-controls .yp-track--waveform .yp-wave-seek:active::-webkit-slider-thumb { cursor:grabbing; }
