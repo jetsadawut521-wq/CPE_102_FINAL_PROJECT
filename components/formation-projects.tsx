@@ -210,10 +210,13 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
   if (order === "title") results.sort((a, b) => a.name.localeCompare(b.name));
   const displayed = showAll ? results : results.slice(0, PROJECTS_PER_PREVIEW);
 
+  // Depend on the id: `selected` is a fresh object every render, and re-running
+  // this right after close() reopened an empty dialog over the next one.
+  const selectedId = selected?.id;
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (selected && dialog && !dialog.open) dialog.showModal();
-  }, [selected]);
+    if (selectedId && dialog && !dialog.open) dialog.showModal();
+  }, [selectedId]);
 
   function showActions(project: ConfirmedFormationProject) {
     setName(project.name);
@@ -308,7 +311,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
             onOpen(selected.video, selected.time, selected.volume, selected.id);
           }}>{tr("Open Project", "เปิดโปรเจกต์")}</button>
           <button type="button" onClick={() => { setStorageError(false); setMode("rename"); }}>{tr("Rename", "เปลี่ยนชื่อ")}</button>
-          <button type="button" onClick={() => { dialogRef.current?.close(); setProposing(selected); }}>
+          <button type="button" onClick={() => { dialogRef.current?.close(); setActionId(null); setProposing(selected); }}>
             {isAdmin ? tr("Use as Original (admin)", "ใช้เป็น Original (admin)") : tr("Propose as Original", "เสนอให้เป็น Original")}
           </button>
           <button type="button" onClick={() => applyAction(() => storeProject({

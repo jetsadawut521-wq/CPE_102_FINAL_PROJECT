@@ -1895,7 +1895,7 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 .propose-original__actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .propose-original__actions > :only-child { grid-column:1 / -1; }
 .muverse-app .propose-original__actions button, .propose-original__actions button { min-height:48px; border-radius:999px!important; font-weight:700; }
-.muverse-app .propose-original__actions .propose-original__primary, .propose-original__actions .propose-original__primary { background:var(--lime)!important; border-color:var(--lime)!important; color:#111; }
+.muverse-app .propose-original__actions .propose-original__primary, .propose-original__actions .propose-original__primary { background:var(--lime)!important; border-color:var(--lime)!important; color:#111!important; }
 
 /* In-page notice (replaces browser alert popups) */
 .app-notice { position:fixed; left:50%; bottom:112px; z-index:60; transform:translateX(-50%); display:flex; align-items:center; gap:12px;
@@ -1904,3 +1904,48 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 .app-notice span { flex:1; }
 .muverse-app .app-notice button, .app-notice button { flex:none; width:36px; height:36px; min-height:0; padding:0; border:0!important; border-radius:999px!important;
   background:#ffffff1f!important; color:#fff; font-size:20px; line-height:1; }
+
+/* ---------- Readability (contrast) fixes, light and dark ---------- */
+/* Light: small grey labels on the practice tools panel were below 4.5:1 */
+.muverse-app .yp-highlight-heading small,
+.muverse-app .yp-waveform-legend span { color:#55554f; }
+.muverse-app .yp-metronome__status { color:#55554f; }
+
+/* Dark: section labels, notes and helper text */
+:root[data-theme="dark"] .muverse-app .yp-metronome-heading,
+:root[data-theme="dark"] .muverse-app .yp-formation-subheading,
+:root[data-theme="dark"] .muverse-app .yp-highlight-heading strong { color:#d2d2cb!important; }
+:root[data-theme="dark"] .muverse-app .yp-highlight-heading small,
+:root[data-theme="dark"] .muverse-app .yp-waveform-legend span,
+:root[data-theme="dark"] .muverse-app .yp-metronome__status,
+:root[data-theme="dark"] .muverse-app .yp-formation-editor .yp-formation-edit-target,
+:root[data-theme="dark"] .yp-analysis-target small,
+:root[data-theme="dark"] .formation-projects__guest { color:#c4c4bd!important; }
+:root[data-theme="dark"] .yp-analysis-target .yp-analysis-target__warning { color:#fdba74!important; }
+
+/* Dark: menus and pickers rendered white with light text */
+:root[data-theme="dark"] .muverse-app .yp-formation-options > button { background:#2c2c2c!important; color:#f7f7f2!important; border-color:#474747!important; }
+:root[data-theme="dark"] .muverse-app .yp-studio-picker button:not(.yp-studio-picker__new) { background:#303030!important; color:#f7f7f2!important; border-color:#4a4a4a!important; }
+
+/* Random Dance source switch */
+:root[data-theme="dark"] .random-source > span,
+:root[data-theme="dark"] .random-source > small { color:#c4c4bd!important; }
+:root[data-theme="dark"] .random-source__switch { background:#242424; border-color:#3a3a3a; }
+:root[data-theme="dark"] .muverse-app .random-source__switch > button { color:#f7f7f2!important; }
+:root[data-theme="dark"] .muverse-app .random-source__switch > button[aria-pressed="true"] { color:#111!important; }
+
+/* My Projects "Random Dance" badge: the card's grey text colour used to win */
+.formation-projects .formation-projects__card > span.formation-projects__random { background:#111; color:#d7ff3f; }
+:root[data-theme="dark"] .formation-projects .formation-projects__card > span.formation-projects__random { background:#d7ff3f; color:#111; }
+
+/* Dialogs added for proposals and the metronome confirm follow the dark theme */
+:root[data-theme="dark"] .propose-original { background:#242424; color:#f7f7f2; border-color:#3a3a3a; }
+:root[data-theme="dark"] .propose-original textarea { background:#1b1b1b; color:#f7f7f2; border-color:#3a3a3a; }
+:root[data-theme="dark"] .propose-original__pending { color:#fdba74; }
+:root[data-theme="dark"] .propose-original__ok { color:#86efac; }
+:root[data-theme="dark"] .propose-original__error { color:#fca5a5; }
+:root[data-theme="dark"] .muverse-app .propose-original__actions button:not(.propose-original__primary) { background:#303030!important; color:#f7f7f2!important; border-color:#4a4a4a!important; }
+:root[data-theme="dark"] .yp-metronome__confirm { background:#2c2c2c; color:#f7f7f2; border-color:#474747; }
+/* Settings list: current value next to each row */
+.settings-current { color:#62625c; }
+:root[data-theme="dark"] .settings-current { color:#c4c4bd; }
