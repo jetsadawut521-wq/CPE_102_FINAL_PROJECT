@@ -63,6 +63,7 @@ export default function YouTubeSearch({ language = "English", inputRef, inline =
   const showSearch = resultsOpen && (!inline || inlineActive);
   const showBrowse = inlineResultsOnPage && !showSearch;
   const visibleResults = showBrowse ? (shuffledBrowse ?? browseVideos).filter((video) => mode === "all" || videoType(video) === mode) : results;
+  const openResult = (video: VideoItem) => { onSelect(video, visibleResults ?? [video]); if (!inlineResultsOnPage) setResultsOpen(false); };
 
   useEffect(() => {
     if (!inlineResultsOnPage) return;
@@ -217,14 +218,14 @@ export default function YouTubeSearch({ language = "English", inputRef, inline =
         const typeLabel = type ? CLIP_LABELS[type][th ? 1 : 0] : null;
         return <li className="practice-result-card" key={v.id}>
         <div className="practice-result-thumb">
-          <button className="practice-result-play" type="button" onClick={() => { onSelect(v, visibleResults); if (!inlineResultsOnPage) setResultsOpen(false); }} aria-label={`${th ? "เล่น" : "Play"} ${v.title}`}>
+          <button className="practice-result-play" type="button" onClick={() => openResult(v)} aria-label={`${th ? "เล่น" : "Play"} ${v.title}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={v.thumbnail} alt="" loading="lazy" />
             <i aria-hidden="true">▶</i>
           </button>
           {onToggleLike && <span className="practice-result-heart"><HeartButton liked={likedIds?.has(v.id) ?? false} onClick={() => onToggleLike(v)} language={language} /></span>}
         </div>
-        <div className="practice-result-info"><strong className="youtube-origin" title={v.title}>{title}</strong><small className="youtube-origin">{title !== v.title && song ? song.artist : v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small>
+        <div className="practice-result-info"><button type="button" className="practice-result-title" tabIndex={-1} onClick={() => openResult(v)}><strong className="youtube-origin" title={v.title}>{title}</strong></button><small className="youtube-origin">{title !== v.title && song ? song.artist : v.channel}{v.durationSec > 0 ? ` · ${formatTime(v.durationSec)}` : ""}</small>
           {showBrowse && typeLabel && <span className="practice-result-type">{typeLabel}</span>}
           {onAdd && <button type="button" onClick={() => onAdd(v)}>{th ? "+ เพลย์ลิสต์" : "+ playlist"}</button>}
         </div>

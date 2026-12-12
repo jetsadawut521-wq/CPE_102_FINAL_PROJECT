@@ -1,4 +1,4 @@
-// POST /api/analysis/proposals/ID  body: { action: "approve" | "reject" | "withdraw" }
+// POST /api/analysis/proposals/ID  body: { action: "approve" | "reject" | "withdraw", note? }  note = ข้อความ admin ถึงผู้เสนอ
 //      approve / reject = admin, withdraw = เจ้าของข้อเสนอ
 import { NextRequest, NextResponse } from "next/server";
 import { approveProposal, resolveProposal } from "@/lib/original-proposals";
@@ -13,17 +13,18 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "login-required" }, { status: 401 });
   const id = Number((await params).id);
-  const body = await req.json().catch(() => null) as { action?: unknown } | null;
+  const body = await req.json().catch(() => null) as { action?: unknown; note?: unknown } | null;
   const action = body?.action;
+  const note = typeof body?.note === "string" ? body.note : "";
   if (!Number.isInteger(id) || id <= 0 || !["approve", "reject", "withdraw"].includes(String(action))) {
     return NextResponse.json({ error: "invalid-request" }, { status: 400 });
   }
   const admin = isAdmin(user.id);
   if (action === "approve") {
     if (!admin) return NextResponse.json({ error: "admin-only" }, { status: 403 });
-    const applied = approveProposal(user.id, id);
+    const applied = approveProposal(user.id, id, note);
     return applied ? NextResponse.json({ ok: true, applied }) : NextResponse.json({ error: "not-pending" }, { status: 409 });
   }
-  const ok = resolveProposal(user.id, id, action as "reject" | "withdraw", admin);
+  const ok = resolveProposal(user.id, id, action as "reject" | "withdraw", admin, note);
   return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "not-allowed" }, { status: 403 });
 }

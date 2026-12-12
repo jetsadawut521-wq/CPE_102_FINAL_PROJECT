@@ -25,6 +25,8 @@ import ProfileRow from "@/components/profile-row";
 import type { VideoItem } from "@/lib/youtube";
 import ReportButton from "@/components/report-button";
 import ProposeOriginalDialog from "@/components/propose-original";
+import { MyUpdatesDialog, summarizeUnseen, useMyUpdates } from "@/components/my-updates";
+import AdminPanel from "@/components/admin-panel";
 
 const MODE_KEY = "muverse:playmode";
 const SIS_MIRROR_PRACTICE_ID = "n-g2ERvuWUM";
@@ -104,7 +106,8 @@ const AUDIO_FAILURE_REASON: Record<string, [string, string]> = {
   "analysis-failed": ["The analyzer failed after receiving the audio. Please share the error from Ubuntu.", "ตัววิเคราะห์เกิดข้อผิดพลาดหลังรับเสียง กรุณาส่งข้อความผิดพลาดจาก Ubuntu"],
 };
 
-type AppView = NavIconName;
+// admin = หน้า Original และรายงานปัญหา (เปิดจากเมนูโปรไฟล์ ไม่มีปุ่มในเมนูล่าง)
+type AppView = NavIconName | "admin";
 type StudioEntry = FormationProject & {
   origin?: "clip" | "projects";
   projectId?: string;
@@ -293,6 +296,24 @@ export default function Page() {
   // ผลวิเคราะห์ส่วนกลาง: ผูกกับบัญชีที่ล็อกอิน แล้วดึงผลของคลิปในเพลย์ลิสต์ทั้งหมดมาไว้ก่อน (Random Dance ต้องรู้ว่าคลิปไหนพร้อม)
   const accountId = account.user?.id ?? null;
   const currentId = current?.id;
+
+  // ข้อเสนอ Original / รายงานปัญหาของผู้ใช้: แจ้งเมื่อ admin ตอบแล้ว (ครั้งเดียวต่อชุดผลใหม่ จนกว่าจะเปิดดู)
+  const myUpdates = useMyUpdates(account.loaded ? accountId : null);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [updatesNoticeHidden, setUpdatesNoticeHidden] = useState("");
+  const [updatesUnseenAtOpen, setUpdatesUnseenAtOpen] = useState<Set<string>>(new Set());
+  const unseenSignature = myUpdates.unseen.map((update) => update.key).join(",");
+  const showUpdatesNotice = unseenSignature !== "" && updatesNoticeHidden !== unseenSignature && !updatesOpen;
+  function openUpdates() {
+    setSettingsOpen(false);
+    setUpdatesUnseenAtOpen(new Set(myUpdates.unseen.map((update) => update.key)));
+    myUpdates.refresh();
+    setUpdatesOpen(true);
+  }
+  function closeUpdates() {
+    setUpdatesOpen(false);
+    myUpdates.markSeen();
+  }
   useEffect(() => {
     if (account.loaded) setAnalysisUser(accountId);
   }, [account.loaded, accountId]);
@@ -505,16 +526,21 @@ export default function Page() {
     const id = new URLSearchParams(window.location.search).get("v");
     if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return;
     window.history.replaceState(window.history.state, "", window.location.pathname);
+    openClipById(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** เปิดคลิปจาก id อย่างเดียว (ลิงก์ ?v= หรือจากรายการข้อเสนอ/รายงาน) ดึงชื่อคลิปก่อนถ้าทำได้ */
+  function openClipById(id: string, fallbackTitle = id) {
     const request = ++playRequest.current;
     fetch(`/api/youtube/metadata?id=${encodeURIComponent(id)}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((info: { title?: string; channel?: string } | null) => {
         if (request !== playRequest.current) return;
-        play({ id, title: info?.title || id, channel: info?.channel ?? "", thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, durationSec: 0 }, null);
+        play({ id, title: info?.title || fallbackTitle, channel: info?.channel ?? "", thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, durationSec: 0 }, null);
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }
 
   function addToPlaylist(video: VideoItem) {
     setPendingAddVideo(video);
@@ -873,7 +899,8 @@ export default function Page() {
           {languageOpen && <div className="settings-language-options"><button type="button" lang="en" onClick={() => selectLanguage("English")}>English {displayLanguage === "English" && <span>✓</span>}</button><button type="button" lang="th" onClick={() => selectLanguage("ไทย")}>ไทย {displayLanguage === "ไทย" && <span>✓</span>}</button></div>}
         </div>
         {account.user && <ProfileRow user={account.user} tr={tr} onSaved={account.updateProfile} />}
-        {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); window.location.href = "/admin/reports"; }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Originals & reports (admin)", "Original และรายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
+        {account.user && <button className="settings-row" type="button" onClick={openUpdates}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>{tr("My proposals & reports", "ข้อเสนอและรายงานของฉัน")}</span><span className="settings-current">{myUpdates.unseen.length > 0 && <em className="settings-badge" aria-label={tr(`${myUpdates.unseen.length} new`, `ใหม่ ${myUpdates.unseen.length} รายการ`)}>{myUpdates.unseen.length}</em>}<b aria-hidden="true">›</b></span></button>}
+        {account.user?.isAdmin && <button className="settings-row" type="button" onClick={() => { setSettingsOpen(false); navigate("admin"); }}><span className="settings-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>{tr("Originals & reports (admin)", "Original และรายงานปัญหา (admin)")}</span><span className="settings-current"><b aria-hidden="true">›</b></span></button>}
         <button className="settings-login" type="button" onClick={() => { setSettingsOpen(false); setLanguageOpen(false); if (account.user) account.logout(); else goToLogin(); }}>{account.user ? tr("Log out", "ออกจากระบบ") : tr("Log in", "เข้าสู่ระบบ")}</button>
       </section>}
     </div>
@@ -916,6 +943,7 @@ export default function Page() {
         onOpen={(video, time, volume, projectId) => openFormationStudio(video, time, volume, "projects", projectId)}
       />}
 
+      {activeView === "admin" && <AdminPanel th={th} onOpenClip={(id, title) => openClipById(id, title)} />}
       {activeView === "home" && <>
       <HomeFeatureCarousel thai={th} onOpen={(feature) => {
         if (feature === "formation") navigate("formation-studio");
@@ -1084,7 +1112,7 @@ export default function Page() {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13M4 10h13M4 15h8M19 14v7m-3.5-3.5h7" /></svg>
                   </button>
                 </>}
-                <ReportButton videoId={current.id} language={displayLanguage} compact />
+                <ReportButton videoId={current.id} videoTitle={current.title} language={displayLanguage} compact />
               </div>}
             />}
           /></div>
@@ -1298,6 +1326,13 @@ export default function Page() {
         <span>{notice}</span>
         <button type="button" onClick={() => setNotice(null)} aria-label={tr("Close", "ปิด")}>×</button>
       </div>}
+      {!notice && showUpdatesNotice && <div className="app-notice app-notice--updates" role="status">
+        <span>{summarizeUnseen(myUpdates.unseen, tr, th)}</span>
+        <button type="button" className="app-notice__action" onClick={openUpdates}>{tr("View", "ดู")}</button>
+        <button type="button" onClick={() => setUpdatesNoticeHidden(unseenSignature)} aria-label={tr("Close", "ปิด")}>×</button>
+      </div>}
+      <MyUpdatesDialog open={updatesOpen} updates={myUpdates.updates} unseenKeys={updatesUnseenAtOpen} tr={tr} th={th}
+        onClose={closeUpdates} onOpenClip={(id, title) => { closeUpdates(); openClipById(id, title); }} />
       <nav className="bottom-nav" aria-label={tr("Main navigation", "เมนูหลัก")}>
         {([["home", tr("Home", "หน้าหลัก")], ["random", tr("Random Dance", "สุ่มเต้น")], ["practice", tr("Practice", "ฝึกเต้น")], ["formation-studio", tr("My Projects", "โปรเจกต์ของฉัน")], ["playlists", tr("Playlists", "เพลย์ลิสต์")]] as const).map(([view, label]) => <button type="button" key={view} className={activeView === view ? "active" : ""} onClick={() => navigate(view)} aria-current={activeView === view ? "page" : undefined}><span aria-hidden="true"><NavIcon name={view} /></span><small>{label}</small></button>)}
       </nav>

@@ -3,7 +3,7 @@
 // กดแล้วเปิดกล่องให้เลือกเหตุผล + พิมพ์รายละเอียด ส่งไปที่ /api/analysis/report ให้ admin ตรวจที่ /admin/reports
 import { useRef, useState } from "react";
 
-const REASONS = [
+export const REPORT_REASONS = [
   { id: "highlights-wrong", en: "Highlight is in the wrong place", th: "ไฮไลต์ผิดช่วง" },
   { id: "highlights-missing", en: "No highlight", th: "ไม่มีไฮไลต์" },
   { id: "tempo-wrong", en: "BPM / beat is wrong", th: "BPM / จังหวะผิด" },
@@ -11,7 +11,7 @@ const REASONS = [
   { id: "other", en: "Other", th: "อื่น ๆ" },
 ] as const;
 
-export default function ReportButton({ videoId, language = "English", compact = false }: { videoId: string; language?: string; compact?: boolean }) {
+export default function ReportButton({ videoId, videoTitle = "", language = "English", compact = false }: { videoId: string; videoTitle?: string; language?: string; compact?: boolean }) {
   const th = language === "ไทย";
   const tr = (en: string, thai: string) => (th ? thai : en);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -43,7 +43,7 @@ export default function ReportButton({ videoId, language = "English", compact = 
       const res = await fetch("/api/analysis/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoId, reason, note }),
+        body: JSON.stringify({ videoId, reason, note, videoTitle }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(tr("Could not send the report.", data.error ?? "ส่งรายงานไม่สำเร็จ"));
@@ -75,7 +75,7 @@ export default function ReportButton({ videoId, language = "English", compact = 
           <h2 style={{ margin: 0, fontSize: 21 }}>{tr("Report a problem", "รายงานปัญหาของคลิปนี้")}</h2>
 
           <div role="radiogroup" style={{ display: "grid", gap: 4 }}>
-            {REASONS.map((r) => (
+            {REPORT_REASONS.map((r) => (
               <label key={r.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 4px", fontSize: 16, cursor: "pointer" }}>
                 <input type="radio" name="report-reason" value={r.id} checked={reason === r.id} onChange={() => setReason(r.id)} />
                 {th ? r.th : r.en}

@@ -284,7 +284,9 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
           <strong>{name}</strong>
           {project.randomDance && <span className="formation-projects__random" title={tr("Used in Random Dance (My Projects mode)", "ใช้ใน Random Dance (โหมด My Projects)")}>★ Random Dance</span>}
           {video.channel && <span>{video.channel}</span>}
-          <span>{tr(`Saved · ${plan.length} formations`, `บันทึกแล้ว · ${plan.length} ฟอร์เมชัน`)}</span>
+          <span>{tr(`${plan.length} formations`, `${plan.length} ฟอร์เมชัน`)} · {project.highlights?.length
+            ? tr(`${project.highlights.length} own highlights`, `ไฮไลท์ของโปรเจกต์ ${project.highlights.length}`)
+            : <em className="formation-projects__from-original">{tr("highlights from the Original", "ไฮไลท์จาก Original")}</em>}</span>
           </button>
           <button className="formation-projects__item-actions" type="button" aria-haspopup="dialog"
             aria-label={tr(`Project actions for ${name}`, `จัดการโปรเจกต์ ${name}`)}

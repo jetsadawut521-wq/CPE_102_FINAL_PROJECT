@@ -136,6 +136,16 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const projectHighlightsKey = JSON.stringify(projectHighlights ?? null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const highlights = useMemo(() => projectHighlights ?? originalHighlights, [projectHighlightsKey, originalHighlights]);
+  // บอกให้ชัดว่าไฮไลต์ที่เห็นมาจากไหน: โปรเจกต์ที่ไม่มีไฮไลต์ของตัวเองจะใช้ของ Original
+  const highlightProjectName = formationProjects.find((project) => project.id === formationProjectId)?.name;
+  const highlightCount = highlights.length
+    ? tr(`${highlights.length} highlight${highlights.length === 1 ? "" : "s"}`, `${highlights.length} ไฮไลท์`)
+    : tr("No highlights yet", "ยังไม่มีไฮไลท์");
+  const highlightSummary = projectHighlights
+    ? `${highlightCount} · ${tr(`from project “${highlightProjectName}”`, `จากโปรเจกต์ “${highlightProjectName}”`)}`
+    : highlightProjectName
+      ? `${highlightCount} · ${tr("from the Original (this project has none of its own)", "จาก Original (โปรเจกต์นี้ยังไม่มีไฮไลท์ของตัวเอง)")}`
+      : `${highlightCount} · ${tr("Original", "Original")}`;
   const languageRef = useRef(language);
   useEffect(() => { languageRef.current = language; }, [language]);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1230,7 +1240,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
     <section className="yp-fullscreen-highlights" aria-label={tr("Clip highlights", "ไฮไลท์คลิป")}>
       <div className="yp-highlight-heading">
         <strong>{tr("HIGHLIGHT / A–B", "ไฮไลท์ / A–B")}</strong>
-        <small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small>
+        <small>{highlightSummary}</small>
       </div>
       <div className="yp-fullscreen-waveform" aria-hidden="true">
         {WAVEFORM_BARS.map((height, index) => {
@@ -1271,7 +1281,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
 
   const controls = (
       <div className="yp-controls">
-        {showAnalysisTools && !isFullscreen && <div className="yp-highlight-heading"><strong>{tr("HIGHLIGHT / A–B", "ไฮไลท์ / A–B")}</strong><small>{tr("Auto highlights", "ไฮไลท์อัตโนมัติ")} · {highlights.length ? `${highlights.length} ${tr("saved", "รายการที่บันทึก")}` : tr("none saved", "ยังไม่มี")}</small></div>}
+        {showAnalysisTools && !isFullscreen && <div className="yp-highlight-heading"><strong>{tr("HIGHLIGHT / A–B", "ไฮไลท์ / A–B")}</strong><small>{highlightSummary}</small></div>}
 
         <div className="yp-seek">
           <span>{formatTime(time)}</span>
@@ -1584,7 +1594,11 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                   <button type="button" onClick={(event) => {
                     event.currentTarget.closest("details")?.removeAttribute("open");
                     beginStageCalibration();
-                  }}>{tr("Re-analyze into a project (4 corners)", "วิเคราะห์ใหม่ลงโปรเจกต์ (มาร์ก 4 มุม)")}</button>
+                  }} title={tr("You mark the 4 corners of the dance floor on the video, then the formation is analyzed again and saved in a project. The Original is not changed.",
+                    "มาร์กมุมพื้นเวที 4 มุมบนวิดีโอ แล้วระบบวิเคราะห์ตำแหน่งใหม่และบันทึกลงโปรเจกต์ Original ไม่เปลี่ยน")}>
+                    {tr("Re-analyze positions into a project", "วิเคราะห์ตำแหน่งใหม่ลงโปรเจกต์")}
+                    <small className="yp-formation-options__hint">{tr("Mark the dance floor's corners first", "เริ่มจากมาร์กมุมพื้นเวที")}</small>
+                  </button>
                 </details>}
               {hasFormation && <button type="button" className="yp-formation-edit-icon" onClick={loginRequired ? onRequireLogin : beginFormationEdit}
                 aria-label={loginRequired ? tr("Log in to edit formations", "เข้าสู่ระบบเพื่อแก้ไขฟอร์เมชัน")
@@ -1737,7 +1751,10 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                     </div>
                     {formationProjects.map((project) => <div key={project.id} className="yp-formation-project-row">
                       <button type="button" aria-pressed={selectedFormationProject?.id === project.id}
-                        onClick={() => choosePracticeFormation(project.id)}>{project.name}</button>
+                        onClick={() => choosePracticeFormation(project.id)}>{project.name}
+                        <small className="yp-formation-project-row__meta">{project.highlights?.length
+                          ? tr(`Own highlights (${project.highlights.length})`, `ไฮไลท์ของโปรเจกต์ (${project.highlights.length})`)
+                          : tr("Highlights from the Original", "ไฮไลท์จาก Original")}</small></button>
                       {onChooseRandomDanceProject && <button type="button" className="yp-formation-project-random"
                         aria-pressed={Boolean(project.randomDance)}
                         aria-label={project.randomDance
@@ -1765,6 +1782,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                 currentTime={time}
                 seekVersion={seekVersion}
                 language={language}
+                isAdmin={Boolean(onHighlightsChange)}
+                videoTitle={videoTitle}
               />
             </section>
             {isFullscreen && fullscreenHighlights}

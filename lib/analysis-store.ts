@@ -253,6 +253,47 @@ export function getMainMetronome(videoIds: string[]) {
     .map(({ video_id, bpm, firstBeatSec }) => [video_id, { bpm, offsetSec: firstBeatSec }]));
 }
 
+// ---------- admin แก้ BPM กลาง ----------
+
+/** admin ตั้ง BPM กลาง (และจังหวะแรก) ของคลิป เก็บค่าเดิมเข้า metronome_history แล้วปิดรายงาน tempo-wrong เป็น fixed */
+export const setOriginalMetronome = db.transaction((adminId: number, videoId: string, bpm: number, firstBeatSec: number, videoTitle = "") => {
+  const t = now();
+  const current = getMainMetronome([videoId])[videoId];
+  if (current && Math.abs(current.bpm - bpm) < 1e-6 && Math.abs(current.offsetSec - firstBeatSec) < 1e-6) return false;
+  if (current) {
+    const title = videoTitle.trim().slice(0, 300) || (db.prepare("SELECT video_title FROM metronome_history WHERE video_id = ? AND video_title IS NOT NULL ORDER BY id DESC LIMIT 1")
+      .get(videoId) as { video_title: string } | undefined)?.video_title || null;
+    db.prepare("INSERT INTO metronome_history (video_id, bpm, first_beat_sec, video_title, replaced_at, replaced_by) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(videoId, current.bpm, current.offsetSec, title, t, adminId);
+  }
+  db.prepare(
+    `INSERT INTO shared_metronome (video_id, bpm, first_beat_sec) VALUES (?, ?, ?)
+     ON CONFLICT(video_id) DO UPDATE SET bpm = excluded.bpm, first_beat_sec = excluded.first_beat_sec`,
+  ).run(videoId, bpm, firstBeatSec);
+  db.prepare("UPDATE analysis_reports SET status = 'fixed', resolved_by = ?, resolved_at = ? WHERE status = 'open' AND video_id = ? AND reason = 'tempo-wrong'")
+    .run(adminId, t, videoId);
+  return true;
+});
+
+export function listMetronomeHistory(limit = 50) {
+  return db.prepare(
+    `SELECT h.id, h.video_id AS videoId, h.bpm, h.first_beat_sec AS firstBeatSec, h.replaced_at AS replacedAt, u.username AS replacedBy,
+            COALESCE(h.video_title, (SELECT o.video_title FROM original_proposals o WHERE o.video_id = h.video_id AND o.video_title IS NOT NULL ORDER BY o.id DESC LIMIT 1)) AS videoTitle
+     FROM metronome_history h LEFT JOIN users u ON u.id = h.replaced_by
+     ORDER BY h.replaced_at DESC, h.id DESC LIMIT ?`,
+  ).all(limit) as { id: number; videoId: string; bpm: number; firstBeatSec: number; replacedAt: number; replacedBy: string | null; videoTitle: string | null }[];
+}
+
+/** admin ย้อน BPM กลางกลับเป็นค่าในประวัติ (ค่าปัจจุบันเก็บเข้าประวัติก่อน จึงย้อนซ้ำได้) */
+export function revertMetronome(adminId: number, historyId: number) {
+  const row = db.prepare("SELECT video_id, bpm, first_beat_sec FROM metronome_history WHERE id = ?").get(historyId) as
+    | { video_id: string; bpm: number; first_beat_sec: number }
+    | undefined;
+  if (!row) return null;
+  setOriginalMetronome(adminId, row.video_id, row.bpm, row.first_beat_sec);
+  return { videoId: row.video_id };
+}
+
 function originalSnapshots(data: unknown) {
   const input = data as { formations?: unknown; stageCorners?: unknown } | null;
   const clean = cleanFormations({ formations: input?.formations, stageCorners: input?.stageCorners });
@@ -411,17 +452,17 @@ const REPORTS_PER_DAY = 20; // กันคนเดียวส่งราย�
 export const reasonKind = (r: ReportReason): AnalysisKind | null =>
   r === "formation-wrong" ? "formations" : r === "other" ? null : "highlights";
 
-export function createReport(userId: number, videoId: string, reason: ReportReason, note: string): "created" | "duplicate" | "too-many" {
+export function createReport(userId: number, videoId: string, reason: ReportReason, note: string, videoTitle = ""): "created" | "duplicate" | "too-many" {
   const recent = db
     .prepare("SELECT COUNT(*) AS n FROM analysis_reports WHERE user_id = ? AND created_at > ?")
     .get(userId, now() - 86_400) as { n: number };
   if (recent.n >= REPORTS_PER_DAY) return "too-many";
   const r = db
     .prepare(
-      `INSERT INTO analysis_reports (video_id, reason, note, user_id, created_at) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO analysis_reports (video_id, reason, note, video_title, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT DO NOTHING`,
     )
-    .run(videoId, reason, note.trim().slice(0, 500) || null, userId, now());
+    .run(videoId, reason, note.trim().slice(0, 500) || null, videoTitle.trim().slice(0, 300) || null, userId, now());
   return r.changes ? "created" : "duplicate";
 }
 
@@ -430,6 +471,7 @@ export interface ReportGroup {
   reason: ReportReason;
   count: number; // จำนวนคนที่รายงาน
   lastAt: number;
+  videoTitle: string | null;
   notes: { username: string; note: string; at: number }[]; // รายละเอียดล่าสุดไม่เกิน 5 รายการ
 }
 
@@ -437,11 +479,11 @@ export interface ReportGroup {
 export function listOpenReports(): ReportGroup[] {
   const groups = db
     .prepare(
-      `SELECT video_id, reason, COUNT(*) AS count, MAX(created_at) AS last_at
+      `SELECT video_id, reason, COUNT(*) AS count, MAX(created_at) AS last_at, MAX(video_title) AS video_title
        FROM analysis_reports WHERE status = 'open'
        GROUP BY video_id, reason ORDER BY count DESC, last_at DESC LIMIT 200`,
     )
-    .all() as { video_id: string; reason: ReportReason; count: number; last_at: number }[];
+    .all() as { video_id: string; reason: ReportReason; count: number; last_at: number; video_title: string | null }[];
   const notesStmt = db.prepare(
     `SELECT u.username AS username, r.note AS note, r.created_at AS at
      FROM analysis_reports r JOIN users u ON u.id = r.user_id
@@ -453,20 +495,21 @@ export function listOpenReports(): ReportGroup[] {
     reason: g.reason,
     count: g.count,
     lastAt: g.last_at,
+    videoTitle: g.video_title,
     notes: notesStmt.all(g.video_id, g.reason) as ReportGroup["notes"],
   }));
 }
 
 /** admin จัดการรายงาน: dismiss = ผลถูกแล้ว ปิดรายงาน / reset-audio = ลบผลวิเคราะห์เสียง (BPM) ให้ระบบวิเคราะห์ใหม่ แล้วปิดรายงาน */
 export const resolveReports = db.transaction(
-  (adminId: number, videoId: string, reason: ReportReason, action: "dismiss" | "reset-audio"): number => {
+  (adminId: number, videoId: string, reason: ReportReason, action: "dismiss" | "reset-audio", adminNote = ""): number => {
     if (action === "reset-audio") clearAudioDefaults(videoId);
     return db
       .prepare(
-        `UPDATE analysis_reports SET status = ?, resolved_by = ?, resolved_at = ?
+        `UPDATE analysis_reports SET status = ?, resolved_by = ?, resolved_at = ?, admin_note = ?
          WHERE status = 'open' AND video_id = ? AND reason = ?`,
       )
-      .run(action === "reset-audio" ? "reset" : "dismissed", adminId, now(), videoId, reason).changes;
+      .run(action === "reset-audio" ? "reset" : "dismissed", adminId, now(), adminNote.trim().slice(0, 300) || null, videoId, reason).changes;
   },
 );
 

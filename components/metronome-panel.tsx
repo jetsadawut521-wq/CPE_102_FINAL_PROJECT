@@ -12,7 +12,7 @@ import {
   computeTapTempoBpm,
 } from "@/lib/metronome";
 
-import { readMainMetronome } from "@/lib/analysis-storage";
+import { readMainMetronome, saveOriginalMetronome } from "@/lib/analysis-storage";
 import { clearPersonalTempo, fetchPersonalTempo, readPersonalTempo, savePersonalTempo, type PersonalTempo } from "@/lib/metronome-storage";
 
 const METRONOME_VOLUME_KEY = "muverse:metronome:volume";
@@ -25,6 +25,10 @@ interface MetronomePanelProps {
   currentTime: number;
   seekVersion?: number;
   language?: string;
+  /** admin ตั้งค่าที่ปรับอยู่เป็น BPM กลางของคลิปได้ */
+  isAdmin?: boolean;
+  /** ชื่อคลิป เก็บไว้ในประวัติ BPM กลางให้ admin อ่านง่าย */
+  videoTitle?: string;
 }
 
 export default function MetronomePanel({
@@ -35,6 +39,8 @@ export default function MetronomePanel({
   currentTime,
   seekVersion = 0,
   language = "English",
+  isAdmin = false,
+  videoTitle = "",
 }: MetronomePanelProps) {
   const th = language === "ไทย";
   const tr = (english: string, thai: string) => (th ? thai : english);
@@ -53,6 +59,7 @@ export default function MetronomePanel({
   const settingsChanged = useRef(false);
   const personalTempo = useRef<PersonalTempo | null>(null);
   const [confirmDetect, setConfirmDetect] = useState(false);
+  const [originalStep, setOriginalStep] = useState<"idle" | "confirm" | "saving" | "saved" | "error">("idle");
   const tapTimesRef = useRef<number[]>([]);
   const getVideoTimeRef = useRef(getVideoTime);
   getVideoTimeRef.current = getVideoTime;
@@ -82,6 +89,7 @@ export default function MetronomePanel({
     setActiveBeat(null);
     setBpmDraft(null);
     setConfirmDetect(false);
+    setOriginalStep("idle");
     settingsChanged.current = false;
 
     // BPM: ค่าส่วนตัว (ถ้าปรับเอง) ไม่งั้นใช้ค่ากลางจากการวิเคราะห์ครั้งแรก
@@ -114,6 +122,7 @@ export default function MetronomePanel({
 
   function saveTempo(nextBpm: number, nextOffset = offsetSec) {
     settingsChanged.current = true;
+    setOriginalStep("idle");
     setBpm(nextBpm);
     setOffsetSec(nextOffset);
     const mainBpm = readMainMetronome(videoId)?.bpm ?? DEFAULT_BPM;
@@ -439,6 +448,33 @@ export default function MetronomePanel({
                 : tr(`Beat 1 offset: ${offsetSec.toFixed(2)}s`, `จุดเริ่มจังหวะ 1: ${offsetSec.toFixed(2)} วิ`)}
               {enabled && !playing ? ` · ${tr("Waiting for video play", "รอคลิปเล่น")}` : ""}
             </small>
+            {isAdmin && (() => {
+              const main = readMainMetronome(videoId);
+              const differs = !main || main.bpm !== bpm || Math.abs(main.offsetSec - offsetSec) > 0.005;
+              if (originalStep === "saved") return <small className="yp-metronome__original-msg" role="status">{tr("Saved as the Original BPM.", "ตั้งเป็น BPM กลางแล้ว")}</small>;
+              if (!differs && originalStep !== "error") return null;
+              if (originalStep === "confirm" || originalStep === "saving") return <div className="yp-metronome__confirm" role="alertdialog" aria-labelledby="yp-metronome-original-text">
+                <p id="yp-metronome-original-text">{tr(
+                  `Use ${bpm} BPM with beat 1 at ${offsetSec.toFixed(2)}s for everyone? People who set their own BPM keep it. The current value is kept in the admin history.`,
+                  `ใช้ ${bpm} BPM จังหวะ 1 ที่ ${offsetSec.toFixed(2)} วิ เป็นค่ากลางของทุกคนไหม? คนที่ตั้ง BPM เองยังใช้ค่าของตัวเอง ค่าเดิมเก็บในประวัติของ admin`)}</p>
+                <button type="button" disabled={originalStep === "saving"} onClick={() => {
+                  setOriginalStep("saving");
+                  void saveOriginalMetronome(videoId, bpm, offsetSec, videoTitle).then((ok) => {
+                    if (!ok) { setOriginalStep("error"); return; }
+                    clearPersonalTempo(videoId);
+                    personalTempo.current = null;
+                    settingsChanged.current = false;
+                    setOriginalStep("saved");
+                  });
+                }}>{tr("Set as Original", "ตั้งเป็นค่ากลาง")}</button>
+                <button type="button" autoFocus onClick={() => setOriginalStep("idle")}>{tr("Cancel", "ยกเลิก")}</button>
+              </div>;
+              return <>
+                {originalStep === "error" && <small className="yp-metronome__original-msg is-error" role="alert">{tr("Could not save. Try again.", "บันทึกไม่สำเร็จ ลองอีกครั้ง")}</small>}
+                <button type="button" className="yp-metronome__original" onClick={() => setOriginalStep("confirm")}>
+                  {tr("Set as Original BPM (admin)", "ตั้งเป็น BPM กลาง (admin)")}</button>
+              </>;
+            })()}
             <label className="yp-metronome__volume">
               <span>{tr("Click vol", "เสียงคลิก")} {volume}%</span>
               <input

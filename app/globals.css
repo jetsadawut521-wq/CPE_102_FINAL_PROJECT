@@ -1903,7 +1903,7 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
   box-shadow:0 12px 32px #0004; font-size:15px; line-height:1.4; }
 .app-notice span { flex:1; }
 .muverse-app .app-notice button, .app-notice button { flex:none; width:36px; height:36px; min-height:0; padding:0; border:0!important; border-radius:999px!important;
-  background:#ffffff1f!important; color:#fff; font-size:20px; line-height:1; }
+  background:#ffffff1f!important; color:#fff!important; font-size:20px; line-height:1; }
 
 /* ---------- Readability (contrast) fixes, light and dark ---------- */
 /* Light: small grey labels on the practice tools panel were below 4.5:1 */
@@ -1949,3 +1949,117 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 /* Settings list: current value next to each row */
 .settings-current { color:#62625c; }
 :root[data-theme="dark"] .settings-current { color:#c4c4bd; }
+
+/* Notice with an action ("View") next to the close button */
+.muverse-app .app-notice .app-notice__action { width:auto; padding:0 16px; background:var(--lime)!important; color:#111!important; font-size:14px; font-weight:800; }
+
+/* Profile menu: count of new answers */
+.settings-badge { display:inline-grid; place-items:center; min-width:22px; height:22px; padding:0 6px; border-radius:999px; background:var(--lime); color:#111; font-size:12px; font-style:normal; font-weight:800; }
+
+/* My proposals & reports */
+.my-updates {
+  width:min(560px, calc(100vw - 28px)); max-height:calc(100dvh - 28px); padding:clamp(18px, 3vw, 24px); box-sizing:border-box;
+  border:1px solid var(--line); border-radius:20px; background:#fff; color:#171717; box-shadow:0 12px 32px #0003;
+}
+.my-updates[open] { display:grid; gap:12px; }
+.my-updates::backdrop { background:#0007; }
+.my-updates h2 { margin:0; font-size:clamp(22px, 3.6vw, 28px); line-height:1.2; }
+.my-updates__hint, .my-updates__empty { margin:0; color:#55554f; line-height:1.5; }
+.my-updates ul { display:grid; gap:10px; margin:0; padding:0; list-style:none; overflow:auto; }
+.my-updates li { display:grid; gap:6px; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#fafaf8; }
+.my-updates li.is-new { border-color:#9bc400; box-shadow:inset 4px 0 0 var(--lime); }
+.my-updates__top { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.my-updates__kind { color:#55554f; font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; }
+.my-updates__status { padding:2px 10px; border-radius:999px; background:#ecece7; color:#3d3d38; font-size:13px; font-weight:700; }
+.my-updates__status.is-approved, .my-updates__status.is-fixed { background:#dcfce7; color:#14532d; }
+.my-updates__status.is-rejected { background:#fee2e2; color:#7f1d1d; }
+.my-updates__status.is-reset { background:#ffedd5; color:#7c2d12; }
+.my-updates li strong { font-size:16px; overflow-wrap:anywhere; }
+.muverse-app .my-updates .my-updates__clip { justify-self:start; min-height:0; padding:0; border:0!important; background:none!important; color:#3a3a35!important;
+  font-size:14px; font-weight:600; text-align:start; text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; }
+.my-updates__note { margin:0; padding:8px 10px; border-radius:10px; background:#f0f0ea; color:#24241f; line-height:1.45; }
+.my-updates__note span { font-weight:800; }
+.my-updates li small { color:#5c5c56; font-size:12px; }
+.muverse-app .my-updates .my-updates__close { justify-self:stretch; }
+:root[data-theme="dark"] .my-updates { background:#242424; color:#f7f7f2; border-color:#3a3a3a; }
+:root[data-theme="dark"] .my-updates__hint, :root[data-theme="dark"] .my-updates__empty,
+:root[data-theme="dark"] .my-updates__kind, :root[data-theme="dark"] .my-updates li small { color:#c4c4bd; }
+:root[data-theme="dark"] .my-updates li { background:#2c2c2c; border-color:#3f3f3f; }
+:root[data-theme="dark"] .my-updates li.is-new { border-color:#9bc400; }
+:root[data-theme="dark"] .my-updates__status { background:#3a3a3a; color:#f0f0ea; }
+:root[data-theme="dark"] .my-updates__status.is-approved, :root[data-theme="dark"] .my-updates__status.is-fixed { background:#14532d; color:#dcfce7; }
+:root[data-theme="dark"] .my-updates__status.is-rejected { background:#7f1d1d; color:#fee2e2; }
+:root[data-theme="dark"] .my-updates__status.is-reset { background:#7c2d12; color:#ffedd5; }
+:root[data-theme="dark"] .muverse-app .my-updates .my-updates__clip { color:#e6e6df!important; }
+:root[data-theme="dark"] .my-updates__note { background:#333; color:#f0f0ea; }
+:root[data-theme="dark"] .muverse-app .my-updates .my-updates__close { background:#303030!important; color:#f7f7f2!important; border-color:#4a4a4a!important; }
+
+/* ---------- Admin: Originals & reports (in-app view and /admin/reports) ---------- */
+.admin-page { max-width:960px; margin:0 auto; padding:32px 16px 120px; }
+.admin-page__back { margin:0 0 12px; }
+.admin-panel { display:grid; gap:12px; max-width:960px; margin:0 auto; padding-top:clamp(18px, 3vw, 36px); }
+.admin-panel h1 { margin:4px 0 8px; }
+.admin-panel h2 { margin:20px 0 0; }
+.admin-hint { margin:0 0 4px; color:#55554f; line-height:1.5; }
+.admin-list { display:grid; gap:16px; }
+.admin-card { display:grid; grid-template-columns:160px 1fr; gap:16px; padding:16px; border-radius:20px; background:#efefeb; color:#171717; }
+.admin-card > img { width:100%; border-radius:12px; display:block; }
+.admin-card__body { display:grid; gap:8px; align-content:start; min-width:0; }
+.admin-card__title { font-size:18px; overflow-wrap:anywhere; }
+.admin-card small, .admin-history small { color:#4d4d47; }
+.admin-quote { margin:0; }
+.admin-compare { display:grid; gap:4px; }
+.admin-compare__row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.admin-compare__row > small:first-child { width:70px; }
+.admin-stage { width:120px; height:72px; background:#fff; border-radius:8px; border:1px solid #d8d8d0; }
+.admin-notes { margin:0; padding-left:18px; }
+.admin-note { display:grid; gap:4px; font-size:13px; font-weight:700; color:#3d3d38; }
+.admin-note textarea { width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #d2d2ca; border-radius:10px; background:#fff; color:#171717; font:inherit; font-weight:400; resize:vertical; }
+.admin-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
+.muverse-app .admin-panel .admin-link-button, .admin-panel a.admin-link-button { display:inline-flex; align-items:center; padding:10px 18px; border:0!important; border-radius:999px!important;
+  background:var(--lime)!important; color:#111!important; font-weight:700; text-decoration:none; }
+.admin-history { display:grid; gap:8px; }
+.admin-history__row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 14px; border-radius:14px; background:#efefeb; color:#171717; }
+.admin-history__row > span { flex:1 1 280px; overflow-wrap:anywhere; }
+@media (max-width:620px) { .admin-card { grid-template-columns:1fr; } .admin-card > img { max-width:240px; } }
+:root[data-theme="dark"] .admin-page { color:#f7f7f2; }
+:root[data-theme="dark"] .admin-page a { color:#f7f7f2; }
+:root[data-theme="dark"] .admin-panel h1, :root[data-theme="dark"] .admin-panel h2, :root[data-theme="dark"] .admin-panel > p { color:#f7f7f2; }
+:root[data-theme="dark"] .admin-panel .eyebrow { color:#f7f7f2; }
+:root[data-theme="dark"] .admin-hint { color:#c4c4bd; }
+:root[data-theme="dark"] .admin-card, :root[data-theme="dark"] .admin-history__row { background:#242424; color:#f7f7f2; }
+:root[data-theme="dark"] .admin-card small, :root[data-theme="dark"] .admin-history small { color:#c4c4bd; }
+:root[data-theme="dark"] .admin-note { color:#e0e0d9; }
+:root[data-theme="dark"] .admin-note textarea { background:#1b1b1b; color:#f7f7f2; border-color:#3f3f3f; }
+:root[data-theme="dark"] .admin-stage { background:#30302d; border-color:#4a4a45; }
+
+/* Metronome: admin sets the shared (Original) BPM */
+.yp-metronome__footer .yp-metronome__confirm { flex:1 1 100%; }
+.muverse-app .yp-metronome .yp-metronome__original { flex:1 1 100%; min-height:38px; border:1px dashed #8a8a82!important; background:transparent!important; color:inherit!important; font-size:13px; font-weight:700; }
+.yp-metronome__original-msg { flex:1 1 100%; color:#2f6b10; font-size:13px; font-weight:700; }
+.yp-metronome__original-msg.is-error { color:#b42318; }
+:root[data-theme="dark"] .yp-metronome__original-msg { color:#a6e36b; }
+:root[data-theme="dark"] .yp-metronome__original-msg.is-error { color:#fca5a5; }
+
+/* Where a project's highlights come from */
+.yp-formation-project-row__meta { display:block; margin-top:2px; color:#55554f; font-size:12px; font-weight:500; }
+.yp-formation-project-row > button[aria-pressed="true"] .yp-formation-project-row__meta { color:#2b2b27; }
+:root[data-theme="dark"] .yp-formation-project-row__meta { color:#c4c4bd; }
+:root[data-theme="dark"] .yp-formation-project-row > button[aria-pressed="true"] .yp-formation-project-row__meta { color:#2b2b27; }
+.formation-projects__from-original { font-style:normal; }
+
+/* Practice list: the clip title opens the clip like the thumbnail does */
+.muverse-app .practice-result-info > button.practice-result-title,
+:root[data-theme="dark"] .muverse-app .practice-result-info > button.practice-result-title {
+  display:block; align-self:stretch; width:auto; min-height:0; height:auto; margin:0; padding:0; border:0!important; border-radius:0!important;
+  background:none!important; box-shadow:none!important; color:inherit!important; font:inherit; text-align:start; cursor:pointer; }
+.practice-result-title:hover strong { text-decoration:underline; text-underline-offset:3px; }
+
+.muverse-app .yp-formation-options > button { max-width:220px; text-align:start; }
+.yp-formation-options__hint { display:block; margin-top:3px; font-size:12px; font-weight:500; opacity:.85; }
+
+/* Random Dance: "add clips" box follows the dark theme */
+.random-empty { color:#55554f; }
+:root[data-theme="dark"] .random-empty { background:#242424; color:#c4c4bd; border:1px solid #333; }
+
+:root[data-theme="dark"] .muverse-app .admin-panel button:not(.admin-link-button) { background:#303030!important; color:#f7f7f2!important; border-color:#4a4a4a!important; }

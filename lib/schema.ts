@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS original_proposals (
   formations   TEXT,
   highlights   TEXT,
   note         TEXT,
+  admin_note   TEXT,
   status       TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
   created_at   INTEGER NOT NULL,
   resolved_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -123,6 +124,18 @@ CREATE TABLE IF NOT EXISTS original_history (
 );
 CREATE INDEX IF NOT EXISTS idx_original_history_video ON original_history(video_id, replaced_at);
 
+-- BPM กลางฉบับก่อนหน้า (ทุกครั้งที่ admin แก้) ให้ย้อนกลับได้ first_beat_sec = จังหวะแรกของ BPM กลาง
+CREATE TABLE IF NOT EXISTS metronome_history (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  video_id       TEXT    NOT NULL,
+  bpm            REAL    NOT NULL,
+  first_beat_sec REAL    NOT NULL,
+  video_title    TEXT,
+  replaced_at    INTEGER NOT NULL,
+  replaced_by    INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_metronome_history_video ON metronome_history(video_id, replaced_at);
+
 -- รายงานปัญหาผลหลักจากผู้ใช้ เป็นแค่การแจ้ง admin (ดูที่ /admin/reports) ระบบไม่เปลี่ยนผลหลักเอง
 -- status: open = รอดู, dismissed = ผลถูกแล้ว, reset = ลบผลวิเคราะห์เสียงให้วิเคราะห์ใหม่, fixed = admin ใช้ผลของตัวเองทับผลหลักแล้ว
 CREATE TABLE IF NOT EXISTS analysis_reports (
@@ -130,6 +143,8 @@ CREATE TABLE IF NOT EXISTS analysis_reports (
   video_id    TEXT    NOT NULL,
   reason      TEXT    NOT NULL CHECK (reason IN ('highlights-wrong', 'highlights-missing', 'tempo-wrong', 'formation-wrong', 'other')),
   note        TEXT,
+  video_title TEXT,
+  admin_note  TEXT,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status      TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'reset', 'fixed')),
   created_at  INTEGER NOT NULL,
@@ -162,4 +177,14 @@ export function migrate(conn: Conn) {
       COMMIT;
     `);
   }
+
+  // คอลัมน์ที่เพิ่มทีหลัง: เพิ่มอย่างเดียว ไม่แตะข้อมูลเดิม (ค่าในแถวเก่าเป็น NULL)
+  const addColumn = (table: string, column: string, type: string) => {
+    const columns = conn.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (columns.length && !columns.some(({ name }) => name === column)) conn.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  addColumn("original_proposals", "admin_note", "TEXT");
+  addColumn("analysis_reports", "video_title", "TEXT");
+  addColumn("analysis_reports", "admin_note", "TEXT");
+  addColumn("metronome_history", "video_title", "TEXT");
 }

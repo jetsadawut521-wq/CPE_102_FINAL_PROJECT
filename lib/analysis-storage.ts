@@ -264,6 +264,17 @@ let adminFlag = false;
 const mainMetronomes = new Map<string, { bpm: number; offsetSec: number }>();
 export const readMainMetronome = (videoId: string) => mainMetronomes.get(videoId);
 
+/** admin: ตั้ง BPM กลาง (และจังหวะแรก) ของคลิป แล้วแจ้งทุกส่วนที่ใช้ค่ากลางให้โหลดใหม่ */
+export async function saveOriginalMetronome(videoId: string, bpm: number, offsetSec: number, videoTitle = ""): Promise<boolean> {
+  const res = await fetch(`/api/analysis/metronome/${videoId}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bpm, firstBeatSec: offsetSec, videoTitle }),
+  }).catch(() => null);
+  if (!res?.ok) return false;
+  mainMetronomes.set(videoId, { bpm, offsetSec });
+  window.dispatchEvent(new CustomEvent("muverse:analysis-synced", { detail: [videoId] }));
+  return true;
+}
+
 export const isSynced = (videoId: string) => Date.now() - (synced.get(videoId) ?? 0) < SYNC_TTL_MS;
 export const getServerAnalysisState = (videoId: string) => serverState.get(videoId) ?? null;
 export const isAnalysisAdmin = () => adminFlag;

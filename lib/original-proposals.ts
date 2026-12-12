@@ -106,23 +106,24 @@ type ProposalRow = {
 };
 
 /** admin อนุมัติ: แทน Original ด้วยข้อเสนอ คืนหัวข้อที่ถูกแทน */
-export const approveProposal = db.transaction((adminId: number, proposalId: number) => {
+export const approveProposal = db.transaction((adminId: number, proposalId: number, adminNote = "") => {
   const row = db.prepare("SELECT * FROM original_proposals WHERE id = ?").get(proposalId) as ProposalRow | undefined;
   if (!row || row.status !== "pending") return null;
   const replaced: AnalysisKind[] = [];
   if (row.formations) { replaceOriginal(adminId, row.video_id, "formations", row.formations, row.id); replaced.push("formations"); }
   if (row.highlights) { replaceOriginal(adminId, row.video_id, "highlights", row.highlights, row.id); replaced.push("highlights"); }
-  db.prepare("UPDATE original_proposals SET status = 'approved', resolved_by = ?, resolved_at = ? WHERE id = ?").run(adminId, now(), row.id);
+  db.prepare("UPDATE original_proposals SET status = 'approved', resolved_by = ?, resolved_at = ?, admin_note = ? WHERE id = ?")
+    .run(adminId, now(), str(adminNote, 300) || null, row.id);
   return { videoId: row.video_id, replaced };
 });
 
-export function resolveProposal(userId: number, proposalId: number, action: "reject" | "withdraw", admin: boolean) {
+export function resolveProposal(userId: number, proposalId: number, action: "reject" | "withdraw", admin: boolean, adminNote = "") {
   const row = db.prepare("SELECT user_id, status FROM original_proposals WHERE id = ?").get(proposalId) as { user_id: number; status: string } | undefined;
   if (!row || row.status !== "pending") return false;
   if (action === "reject" && !admin) return false;
   if (action === "withdraw" && row.user_id !== userId) return false;
-  db.prepare("UPDATE original_proposals SET status = ?, resolved_by = ?, resolved_at = ? WHERE id = ?")
-    .run(action === "reject" ? "rejected" : "withdrawn", userId, now(), proposalId);
+  db.prepare("UPDATE original_proposals SET status = ?, resolved_by = ?, resolved_at = ?, admin_note = ? WHERE id = ?")
+    .run(action === "reject" ? "rejected" : "withdrawn", userId, now(), action === "reject" ? str(adminNote, 300) || null : null, proposalId);
   return true;
 }
 
@@ -173,3 +174,39 @@ export const revertOriginal = db.transaction((adminId: number, historyId: number
   replaceOriginal(adminId, row.video_id, row.kind, row.data, null);
   return { videoId: row.video_id, kind: row.kind };
 });
+
+export type MyUpdate = {
+  key: string; // "p<id>" ข้อเสนอ / "r<id>" รายงาน ใช้จำว่าผู้ใช้เห็นผลแล้ว
+  kind: "proposal" | "report";
+  videoId: string;
+  videoTitle: string | null;
+  subject: string; // ชื่อโปรเจกต์ (ข้อเสนอ) หรือเหตุผลที่รายงาน
+  status: "pending" | "approved" | "rejected" | "open" | "fixed" | "dismissed" | "reset";
+  createdAt: number;
+  resolvedAt: number | null;
+  adminNote: string | null;
+};
+
+const UPDATE_DAYS = 60;
+
+/** ผู้ใช้: ข้อเสนอและรายงานของตัวเอง ที่ยังรออยู่ หรือมีผลภายใน 60 วัน (ไม่รวมข้อเสนอที่ถอนเอง และที่ admin ใช้ของตัวเองทันที) */
+export function listMyUpdates(userId: number): MyUpdate[] {
+  const since = now() - UPDATE_DAYS * 86_400;
+  const proposals = db.prepare(
+    `SELECT id, video_id, video_title, project_name, status, created_at, resolved_at, admin_note FROM original_proposals
+     WHERE user_id = ? AND status != 'withdrawn' AND NOT (status = 'approved' AND resolved_by = user_id)
+       AND (status = 'pending' OR resolved_at > ?)`,
+  ).all(userId, since) as { id: number; video_id: string; video_title: string | null; project_name: string; status: MyUpdate["status"]; created_at: number; resolved_at: number | null; admin_note: string | null }[];
+  const reports = db.prepare(
+    `SELECT r.id, r.video_id, COALESCE(r.video_title, (SELECT o.video_title FROM original_proposals o
+              WHERE o.video_id = r.video_id AND o.video_title IS NOT NULL ORDER BY o.id DESC LIMIT 1)) AS video_title,
+            r.reason, r.status, r.created_at, r.resolved_at, r.admin_note
+     FROM analysis_reports r WHERE r.user_id = ? AND (r.status = 'open' OR r.resolved_at > ?)`,
+  ).all(userId, since) as { id: number; video_id: string; video_title: string | null; reason: string; status: MyUpdate["status"]; created_at: number; resolved_at: number | null; admin_note: string | null }[];
+  return [
+    ...proposals.map((p): MyUpdate => ({ key: `p${p.id}`, kind: "proposal", videoId: p.video_id, videoTitle: p.video_title, subject: p.project_name,
+      status: p.status, createdAt: p.created_at, resolvedAt: p.resolved_at, adminNote: p.admin_note })),
+    ...reports.map((r): MyUpdate => ({ key: `r${r.id}`, kind: "report", videoId: r.video_id, videoTitle: r.video_title, subject: r.reason,
+      status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at, adminNote: r.admin_note })),
+  ].sort((a, b) => (b.resolvedAt ?? b.createdAt) - (a.resolvedAt ?? a.createdAt));
+}

@@ -1,6 +1,6 @@
 // (admin เท่านั้น)
 // GET  /api/admin/reports → { reports: ReportGroup[] } รายงานที่ยังเปิดอยู่ รวมตามคลิป + เหตุผล
-// POST /api/admin/reports body: { videoId, reason, action: "dismiss" | "reset-audio" }
+// POST /api/admin/reports body: { videoId, reason, action: "dismiss" | "reset-audio", note? }  note = ข้อความถึงคนที่รายงาน
 //      dismiss = ผลถูกแล้ว ปิดรายงาน / reset-audio = ลบผลวิเคราะห์เสียง (BPM) ให้วิเคราะห์ใหม่ แล้วปิดรายงาน
 // การแก้ไฮไลต์/ฟอร์เมชัน: admin ทำโปรเจกต์ที่ถูกต้อง แล้ว "ใช้เป็น Original (admin)" (POST /api/analysis/proposals, apply: true)
 import { NextRequest, NextResponse } from "next/server";
@@ -29,6 +29,7 @@ export async function POST(req: NextRequest) {
   if (!VIDEO_ID_RE.test(videoId) || !isReason(body?.reason) || !["dismiss", "reset-audio"].includes(body?.action)) {
     return NextResponse.json({ error: "คำขอไม่ถูกต้อง" }, { status: 400 });
   }
-  const closed = resolveReports(user.id, videoId, body.reason, body.action);
+  const note = typeof body?.note === "string" ? body.note : "";
+  const closed = resolveReports(user.id, videoId, body.reason, body.action, note);
   return NextResponse.json({ ok: true, closed });
 }
