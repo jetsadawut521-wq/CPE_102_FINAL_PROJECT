@@ -16,7 +16,7 @@ interface ReportGroup {
   notes: { username: string; note: string; at: number }[];
 }
 
-type Point = { x: number; y: number; color: number };
+type Point = { x: number; y: number; color: number; absent?: boolean };
 type Snapshot = { time: number; points: Point[] };
 type Segment = { start: number; end: number; label?: string };
 
@@ -61,7 +61,7 @@ function MiniStage({ snapshot }: { snapshot?: Snapshot }) {
   return (
     <svg className="admin-stage" viewBox="0 0 100 60" aria-hidden="true">
       {snapshot?.points.map((point, index) => (
-        <circle key={index} cx={4 + point.x * 92} cy={4 + point.y * 52} r={3.2} fill={COLORS[point.color % COLORS.length]} stroke="#222" strokeWidth={0.6} />
+        <circle key={index} cx={4 + point.x * 92} cy={4 + point.y * 52} r={3.2} fill={point.absent ? "#9a9a94" : COLORS[point.color % COLORS.length]} stroke="#222" strokeWidth={0.6} />
       ))}
     </svg>
   );

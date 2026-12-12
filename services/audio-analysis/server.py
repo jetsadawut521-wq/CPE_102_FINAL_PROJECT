@@ -39,6 +39,8 @@ FORMATION_ERRORS = {"dependency-missing", "tool-missing", "download-timeout", "d
 FORMATION_JOBS = {}
 FORMATION_CACHE_TTL = 30 * 86400
 FORMATION_JOB_TIMEOUT = 900
+# Bump with every tracker change so cached results from older algorithms are not reused.
+FORMATION_ENGINE = "formation-v19"
 
 
 def clear_audio_cache():
@@ -101,7 +103,7 @@ def valid_segments(value):
 def formation_cache_path(video_id, calibration_key):
     # Keep calibrated floor projections separate from older algorithms and from
     # runs that use different stage corners.
-    return CACHE_DIR / f"formation-v44-{video_id}-{calibration_key}.json"
+    return CACHE_DIR / f"{FORMATION_ENGINE}-{video_id}-{calibration_key}.json"
 
 
 def read_formation_cache(video_id, calibration_key):
@@ -135,7 +137,7 @@ def valid_formations(formations):
     return True
 
 
-def run_formation_job(video_id, job_key, stage_corners, calibration_key):
+def run_formation_job(video_id, job_key, stage_corners, calibration_key, corners_time=0.0):
     if abandoned(job_key, FORMATION_JOBS):
         with LOCK:
             FORMATION_JOBS[job_key] = {"status": "failed", "reason": "cancelled", "updated": time.time()}
@@ -171,7 +173,7 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
         for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
             env[name] = threads
         process = subprocess.Popen([sys.executable, str(FORMATION_RUNNER), video_id, str(root),
-                                     json.dumps(stage_corners, separators=(",", ":"))],
+                                     json.dumps(stage_corners, separators=(",", ":")), str(corners_time)],
                                    stdout=subprocess.PIPE, stderr=errors, env=env,
                                    start_new_session=(os.name != "nt"))
         while True:
@@ -205,7 +207,8 @@ def run_formation_job(video_id, job_key, stage_corners, calibration_key):
         result = json.loads(output.decode().strip().splitlines()[-1])
         if not valid_formations(result.get("formations")):
             raise RuntimeError("invalid-result")
-        job = {"status": "ready", "engine": "formation-v18", "formations": result["formations"]}
+        job = {"status": "ready", "engine": FORMATION_ENGINE, "formations": result["formations"],
+               **({"people": result["people"]} if isinstance(result.get("people"), int) else {})}
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         formation_cache_path(video_id, calibration_key).write_text(json.dumps(job, separators=(",", ":")))
     except Exception as error:
@@ -421,9 +424,14 @@ class Handler(BaseHTTPRequestHandler):
                             math.isfinite(point["x"]) and math.isfinite(point["y"]) and
                             0 <= point["x"] <= 1 and 0 <= point["y"] <= 1 for point in stage_corners)):
                     return self.respond(400, {"error": "invalid-calibration"})
+                # Video time of the frame the corners were marked on (camera moves are
+                # measured relative to that frame). Older clients do not send it.
+                corners_time = body.get("cornersTime", 0)
+                if not isinstance(corners_time, (int, float)) or not math.isfinite(corners_time) or not 0 <= corners_time <= 86400:
+                    corners_time = 0
             except (ValueError, TypeError, UnicodeDecodeError):
                 return self.respond(400, {"error": "invalid-calibration"})
-            return self.handle_formation(formation_match[1], stage_corners)
+            return self.handle_formation(formation_match[1], stage_corners, round(float(corners_time), 1))
         match = re.fullmatch(r"/jobs/([A-Za-z0-9_-]{11})", path)
         if not match:
             return self.respond(400, {"error": "invalid-video-id"})
@@ -448,8 +456,9 @@ class Handler(BaseHTTPRequestHandler):
             result.setdefault("engine", ENGINE)
         self.respond(200, result)
 
-    def handle_formation(self, video_id, stage_corners):
-        calibration_key = hashlib.sha256(json.dumps(stage_corners, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
+    def handle_formation(self, video_id, stage_corners, corners_time=0.0):
+        calibration = {"corners": stage_corners, "time": corners_time}
+        calibration_key = hashlib.sha256(json.dumps(calibration, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
         job_key = f"{video_id}:{calibration_key}"
         with LOCK:
             now = time.time()
@@ -463,10 +472,10 @@ class Handler(BaseHTTPRequestHandler):
                     FORMATION_JOBS[job_key] = {**cached, "updated": now}
             if job_key not in FORMATION_JOBS:
                 if sum(job["status"] in ("queued", "processing") for job in FORMATION_JOBS.values()) >= 2:
-                    return self.respond(429, {"status": "busy", "engine": "formation-v18"})
+                    return self.respond(429, {"status": "busy", "engine": FORMATION_ENGINE})
                 FORMATION_JOBS[job_key] = {"status": "queued", "stage": "downloading", "updated": now, "lastRequested": now}
                 print(f"[formation] {video_id}: queued", flush=True)
-                FORMATION_POOL.submit(run_formation_job, video_id, job_key, stage_corners, calibration_key)
+                FORMATION_POOL.submit(run_formation_job, video_id, job_key, stage_corners, calibration_key, corners_time)
             job = FORMATION_JOBS[job_key]
             if job["status"] in ("queued", "processing"):
                 job["lastRequested"] = now

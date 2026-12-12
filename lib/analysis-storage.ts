@@ -13,6 +13,8 @@ export interface FormationPoint {
   color: number;
   track_id?: number;
   name?: string;
+  /** คนนี้ออกนอกเวที/นอกภาพอยู่ แสดงเป็นจุดสีเทาอยู่กับที่ */
+  absent?: boolean;
 }
 
 export interface FormationSnapshot {

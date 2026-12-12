@@ -1,6 +1,9 @@
 import type { FormationPoint, FormationSnapshot } from "./analysis-storage";
 
 export const FORMATION_COLORS = ["#ffe600", "#ff5b9a", "#4de1ff", "#a78bfa", "#ff9f43", "#68e39a", "#ff6b6b", "#5eead4", "#c084fc", "#facc15"];
+/** จุดของคนที่ออกนอกเวทีอยู่ (absent) */
+export const ABSENT_DOT_COLOR = "#9a9a94";
+export const dotColor = (point: FormationPoint) => point.absent ? ABSENT_DOT_COLOR : FORMATION_COLORS[point.color % FORMATION_COLORS.length];
 export const FORMATION_TEAM_SIZES = Array.from({ length: 29 }, (_, index) => index + 2);
 
 export const FORMATION_PRESETS = [

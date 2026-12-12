@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FORMATION_COLORS, type FormationSection } from "@/lib/formation-plan";
+import { dotColor, type FormationSection } from "@/lib/formation-plan";
 import type { AutoSegment } from "@/lib/highlight-analysis";
 import ProposeOriginalDialog from "@/components/propose-original";
 import type { VideoItem } from "@/lib/youtube";
@@ -278,7 +278,7 @@ export default function FormationProjects({ language, owner, onNewProject, onOpe
           <span className="formation-projects__stage" aria-hidden="true">
             {points.map((point, index) => <i key={index} style={{
               left: `${8 + point.x * 84}%`, top: `${12 + point.y * 76}%`,
-              backgroundColor: FORMATION_COLORS[point.color % FORMATION_COLORS.length],
+              backgroundColor: dotColor(point),
             }} />)}
           </span>
           <strong>{name}</strong>

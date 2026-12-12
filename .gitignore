@@ -12,3 +12,4 @@ __pycache__/
 /data/*.db-shm
 /data/*.db-wal
 /data/*.db-journal
+/data/formation-test/

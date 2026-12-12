@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } 
 import type { FormationPoint, FormationSnapshot } from "@/lib/analysis-storage";
 import type { AutoSegment } from "@/lib/highlight-analysis";
 import {
-  FORMATION_COLORS, FORMATION_PRESETS, FORMATION_TEAM_SIZES, fitFormationPlanToVideo, insertFormationSection, presetFormation,
+  dotColor, FORMATION_PRESETS, FORMATION_TEAM_SIZES, fitFormationPlanToVideo, insertFormationSection, presetFormation,
   rippleInsertFormationSection,
   sectionAt, seedFormationPlan, validateFormationPlan,
   type FormationSection,
@@ -13,7 +13,7 @@ import "./formation-studio.css";
 import FormationVideoPreview, { type FormationPlayback, type FormationPreviewControls } from "./formation-video-preview";
 
 const roundTime = (n: number) => Math.round(n * 1000) / 1000;
-const pointColor = (point: FormationPoint) => FORMATION_COLORS[point.color % FORMATION_COLORS.length];
+const pointColor = (point: FormationPoint) => dotColor(point);
 const HISTORY_LIMIT = 80;
 type StagePosition = Pick<FormationPoint, "x" | "y">;
 type StageBox = { left: number; right: number; top: number; bottom: number };
@@ -672,6 +672,17 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
     translateStagePoints(active.points, position.x - active.origin.x, position.y - active.origin.y, active.group);
   }
 
+  /** สลับว่าคนนี้อยู่บนเวทีหรือนอกเวทีในช่วงนี้ (นอกเวที = จุดสีเทา) */
+  function toggleAbsent(index: number) {
+    if (!section) return;
+    changeSection({ points: section.points.map((point, i) => {
+      if (i !== index) return point;
+      if (!point.absent) return { ...point, absent: true };
+      const { absent: _absent, ...rest } = point;
+      return rest;
+    }) });
+  }
+
   function addPoint() {
     if (!section) return;
     const color = section.points.reduce((highest, point) => Math.max(highest, point.color), -1) + 1;
@@ -1025,7 +1036,8 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
                 {stageSection?.points.map((point, index) => (
                   <button key={index} type="button" className="formation-studio__dot" disabled={!section || previewPlaying || scrubbing} aria-pressed={!previewPlaying && !scrubbing && selectedPoints.includes(index)}
                     aria-label={point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`)}
-                    title={point.name || undefined}
+                    title={point.absent ? `${point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`)}${tr(" (off stage)", " (อยู่นอกเวที)")}` : point.name || undefined}
+                    data-absent={point.absent ? "true" : undefined}
                     style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%`, backgroundColor: pointColor(point) }}
                     onClick={(event) => {
                       if (event.detail !== 0) return;
@@ -1111,6 +1123,10 @@ export default function FormationStudio({ videoId, videoTitle, projectName, pend
                       }}>
                       {color}<span>{label}</span>
                     </button>}
+                    {section && stageSection?.id === section.id && !previewPlaying && !scrubbing &&
+                      <button type="button" className="formation-studio__member-absent" aria-pressed={Boolean(point.absent)}
+                        title={tr("Grey dot = this dancer is off stage in this section", "จุดสีเทา = คนนี้อยู่นอกเวทีในช่วงนี้")}
+                        onClick={() => toggleAbsent(index)}>{point.absent ? tr("Off stage", "นอกเวที") : tr("On stage", "บนเวที")}</button>}
                   </li>;
                 })}
               </ul>}

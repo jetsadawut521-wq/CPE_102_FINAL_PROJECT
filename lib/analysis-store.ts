@@ -57,6 +57,7 @@ function cleanPoint(p: Record<string, unknown>) {
     color: num(p.color, 0, 1000) ? p.color : 0,
     ...(num(p.track_id, 0, 1_000_000) ? { track_id: p.track_id } : {}),
     ...(typeof p.name === "string" ? { name: p.name.slice(0, 40) } : {}),
+    ...(p.absent === true ? { absent: true } : {}),
   };
 }
 

@@ -701,3 +701,9 @@ html:has(.formation-studio[open]) { overflow: hidden; }
 @media (max-width: 460px) {
   .formation-studio__exit-dialog .formation-studio__exit-actions { grid-template-columns: 1fr; }
 }
+
+/* Member row: name button + "On stage / Off stage" toggle */
+.formation-studio__member-list li { display: flex; align-items: center; gap: 6px; }
+.formation-studio__member-list li > button:first-child, .formation-studio__member-list li > .formation-studio__member-name-edit { flex: 1; min-width: 0; }
+.formation-studio .formation-studio__member-list button.formation-studio__member-absent { width: auto; flex: none; padding: 3px 10px; font-size: 12px; border-color: var(--studio-line); }
+.formation-studio .formation-studio__member-list button.formation-studio__member-absent[aria-pressed="true"] { background: #9a9a94; color: #111; border-color: #9a9a94; }

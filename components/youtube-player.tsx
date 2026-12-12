@@ -9,7 +9,7 @@ import { YT_STATE, formatTime, loadYouTubeApi, youtubePlaybackStart, type YTEven
 import type { AutoSegment } from "@/lib/highlight-analysis";
 import { cacheOriginalFormations, readAnalysisPlan, readSavedFormations, readStageCalibration, saveStageCalibration,
   type FormationSnapshot as SavedFormationSnapshot, type StageCorner as SavedStageCorner } from "@/lib/analysis-storage";
-import { FORMATION_COLORS, fitFormationPlanToVideo, sectionAt, seedFormationPlan, type FormationSection } from "@/lib/formation-plan";
+import { dotColor, fitFormationPlanToVideo, sectionAt, seedFormationPlan, type FormationSection } from "@/lib/formation-plan";
 import MetronomePanel from "@/components/metronome-panel";
 import "./youtube-player.css";
 
@@ -332,6 +332,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   const formationProgressStep = formationStage === "downloading" ? tr("Preparing the video…", "กำลังเตรียมวิดีโอ…")
     : formationStage === "extracting-frames" ? tr("Selecting sample frames…", "กำลังเลือกเฟรมตัวอย่าง…")
     : formationStage === "projecting-floor" ? tr("Mapping dancer positions…", "กำลังแปลงตำแหน่งนักเต้นลงบนแผนผัง…")
+    : formationStage === "preparing-model" ? tr("Preparing the analyzer (first time only)…", "กำลังเตรียมตัววิเคราะห์ (ครั้งแรกเท่านั้น)…")
+    : formationStage === "building-formations" ? tr("Following each dancer and finding formations…", "กำลังติดตามนักเต้นแต่ละคนและหาฟอร์เมชัน…")
     : tr("Detecting dancer positions…", "กำลังตรวจจับตำแหน่งนักเต้น…");
   const formationProgress = analysisInto
     ? `${tr(`Analyzing into “${analysisInto}”`, `กำลังวิเคราะห์ลงโปรเจกต์ “${analysisInto}”`)} · ${formationProgressStep}`
@@ -1004,6 +1006,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
   };
 
   const getLiveVideoTime = useCallback(() => safe(playerRef.current?.getCurrentTime()), []);
+  /** วินาทีของคลิปตอนที่มาร์กมุมเวที (ใช้ชดเชยกล้องซูม/แพน) */
+  const cornersTimeRef = useRef(0);
 
   function openStudioPicker() {
     if (loginRequired) { onRequireLogin?.(); return; }
@@ -1074,6 +1078,8 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
       ? [calibrationDraft[1], calibrationDraft[0], calibrationDraft[3], calibrationDraft[2]]
       : calibrationDraft;
     const corners = ordered.map((point) => ({ x: mirrored ? 1 - point.x : point.x, y: point.y }));
+    // The worker measures camera zoom/pan relative to the frame the corners were marked on.
+    cornersTimeRef.current = getLiveVideoTime();
     const changed = stageCorners.length !== 4 || corners.some((corner, index) =>
       Math.abs(corner.x - stageCorners[index].x) > 0.001 || Math.abs(corner.y - stageCorners[index].y) > 0.001);
     if (changed) {
@@ -1111,7 +1117,7 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
         const response = await fetch(`/api/youtube/formations?v=${encodeURIComponent(videoId)}${into ? "&into=project" : ""}`, {
           method: "POST", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stageCorners: analysisCorners }),
+          body: JSON.stringify({ stageCorners: analysisCorners, cornersTime: cornersTimeRef.current }),
         });
         result = await response.json();
         if (controller.signal.aborted) return;
@@ -1632,8 +1638,9 @@ export default function YouTubePlayer({ language = "English", videoId, videoTitl
                   tabIndex={formationEdit ? 0 : undefined}
                   aria-label={formationEdit ? point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`) : undefined}
                   aria-pressed={formationEdit ? formationEdit.pointIndex === index : undefined}
-                  style={{ left: `${(mirrored ? 1 - point.x : point.x) * 100}%`, top: `${point.y * 100}%`, background: FORMATION_COLORS[point.color % FORMATION_COLORS.length] }}
-                  title={point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`)}
+                  style={{ left: `${(mirrored ? 1 - point.x : point.x) * 100}%`, top: `${point.y * 100}%`, background: dotColor(point) }}
+                  data-absent={point.absent ? "true" : undefined}
+                  title={`${point.name || tr(`Dancer ${index + 1}`, `นักเต้น ${index + 1}`)}${point.absent ? tr(" (off stage)", " (อยู่นอกเวที)") : ""}`}
                   onPointerDown={formationEdit ? (event) => {
                     if (event.button !== 0 || !event.isPrimary) return;
                     ++formationUndoGroup.current;

@@ -2063,3 +2063,8 @@ h1,h2,h3,h4,.brand { font-family:var(--font-display); }
 :root[data-theme="dark"] .random-empty { background:#242424; color:#c4c4bd; border:1px solid #333; }
 
 :root[data-theme="dark"] .muverse-app .admin-panel button:not(.admin-link-button) { background:#303030!important; color:#f7f7f2!important; border-color:#4a4a4a!important; }
+
+/* Dancer off stage (analysis "absent"): grey, frozen, dashed outline */
+.yp-formation-map__dot[data-absent], .formation-studio__dot[data-absent] { opacity:.75; outline:1.5px dashed #6f6f69; outline-offset:1px; }
+.muverse-app .formation-studio__member-absent { flex:none; min-height:0; padding:3px 10px; border-radius:999px!important; font-size:12px; font-weight:700; }
+.muverse-app .formation-studio__member-absent[aria-pressed="true"] { background:#9a9a94!important; color:#111!important; border-color:#9a9a94!important; }
