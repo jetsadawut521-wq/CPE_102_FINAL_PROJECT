@@ -56,9 +56,16 @@ export function useAutoHighlights(videoId: string | undefined): {
   useEffect(() => {
     if (!videoId) return;
     const edited = editedCache.get(videoId);
-    if (edited || hasCuratedHighlights(videoId)) {
-      const segments = edited ?? readSavedHighlights(videoId) ?? NO_SEGMENTS;
-      editedCache.set(videoId, segments);
+    if (!edited && hasCuratedHighlights(videoId)) {
+      // Starter clips: show the bundled highlights at once, but let a newer Original from the
+      // server (published below) replace them; never pin them for the session.
+      const segments = readSavedHighlights(videoId) ?? NO_SEGMENTS;
+      cache.set(videoId, { segments });
+      setState({ id: videoId, status: segments.length ? "ready" : "none", segments });
+      return;
+    }
+    if (edited) {
+      const segments = edited;
       const result: Result = { segments };
       cache.set(videoId, result);
       setState({ id: videoId, status: segments.length ? "ready" : "none", ...result });

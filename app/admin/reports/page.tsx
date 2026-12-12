@@ -246,7 +246,7 @@ export default function AdminReportsPage() {
               <div key={h.id} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", borderRadius: 14, background: "#efefeb", color: "#171717" }}>
                 <span style={{ flex: "1 1 280px" }}>
                   <b>{h.kind === "formations" ? tr("Formation", "ฟอร์เมชัน") : tr("Highlights", "ไฮไลต์")}</b> · {h.videoTitle ?? h.videoId}
-                  <br /><small>{tr("Replaced", "ถูกแทนเมื่อ")} {when(h.replacedAt)}{h.replacedBy ? ` · ${h.replacedBy}` : ""}{h.projectName ? ` · ${tr("by project", "ด้วยโปรเจกต์")} “${h.projectName}”` : ` · ${tr("revert", "ย้อนกลับ")}`}</small>
+                  <br /><small>{tr("Replaced", "ถูกแทนเมื่อ")} {when(h.replacedAt)}{h.replacedBy ? ` · ${h.replacedBy}` : ""}{h.projectName ? ` · ${tr("by project", "ด้วยโปรเจกต์")} “${h.projectName}”` : ` · ${tr("direct edit or revert", "แก้โดยตรงหรือย้อนกลับ")}`}</small>
                 </span>
                 {confirming === key
                   ? <button type="button" disabled={busy === key} onClick={() => post(key, "/api/analysis/history", { id: h.id, action: "revert" },

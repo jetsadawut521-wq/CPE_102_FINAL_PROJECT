@@ -269,6 +269,13 @@ function sharedFormationRow(videoId: string) {
     .get(videoId) as { data: string; updated_by: number | null } | undefined;
 }
 
+/** Original จากชุดเริ่มต้น (data/recommended-playlists.json) ของคลิปที่ยังไม่มีแถวใน shared_analysis */
+export function readBundledOriginal(videoId: string, kind: AnalysisKind): { formations?: unknown[]; segments?: unknown[] } | null {
+  if (kind === "formations") return bundledOriginal(videoId) ?? null;
+  const segments = (recommendedSeed.highlights as Record<string, { segments?: unknown[] }>)[videoId]?.segments;
+  return Array.isArray(segments) && segments.length ? { segments } : null;
+}
+
 export function readOriginalFormation(videoId: string) {
   return originalSnapshots(parse(sharedFormationRow(videoId)?.data)) ?? bundledOriginal(videoId);
 }
@@ -312,6 +319,11 @@ export const saveAnalysis = db.transaction(
 
     if (mode === "shared") {
       if (!user.admin) return "forbidden";
+      // Keep the replaced Original so an admin edit can be reverted from the admin page.
+      const previous = (db.prepare("SELECT data FROM shared_analysis WHERE video_id = ? AND kind = ?").get(videoId, kind) as { data: string } | undefined)?.data
+        ?? (readBundledOriginal(videoId, kind) ? JSON.stringify(readBundledOriginal(videoId, kind)) : null);
+      if (previous) db.prepare("INSERT INTO original_history (video_id, kind, data, replaced_at, replaced_by, proposal_id) VALUES (?, ?, ?, ?, ?, NULL)")
+        .run(videoId, kind, previous, t, user.id);
       overwriteShared.run(videoId, kind, text, user.id, user.id, t, t);
       return "shared-updated";
     }

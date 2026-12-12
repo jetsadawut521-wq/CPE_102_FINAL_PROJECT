@@ -7,7 +7,7 @@
 //   - ทุกครั้งที่ Original ถูกแทน เก็บฉบับเดิมไว้ใน original_history ให้ admin ย้อนกลับได้ (การย้อนกลับก็เก็บประวัติด้วย)
 //   - ฟอร์เมชันในโปรเจกต์เป็นช่วง (section) ส่วน Original เป็นจุดตามเวลา → แปลงเป็นจุดที่เวลาเริ่มของแต่ละช่วง
 import { db } from "./db";
-import { cleanData, VIDEO_ID_RE, type AnalysisKind } from "./analysis-store";
+import { cleanData, readBundledOriginal, VIDEO_ID_RE, type AnalysisKind } from "./analysis-store";
 
 const now = () => Math.floor(Date.now() / 1000);
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -73,7 +73,10 @@ export const submitProposal = db.transaction((userId: number, proposal: NonNulla
 
 function replaceOriginal(adminId: number, videoId: string, kind: AnalysisKind, data: string, proposalId: number | null) {
   const t = now();
-  const current = db.prepare("SELECT data FROM shared_analysis WHERE video_id = ? AND kind = ?").get(videoId, kind) as { data: string } | undefined;
+  const row = db.prepare("SELECT data FROM shared_analysis WHERE video_id = ? AND kind = ?").get(videoId, kind) as { data: string } | undefined;
+  // Starter clips keep their Original in data/recommended-playlists.json until it is first replaced.
+  const bundled = row ? null : readBundledOriginal(videoId, kind);
+  const current = row ?? (bundled ? { data: JSON.stringify(bundled) } : undefined);
   if (current) {
     db.prepare("INSERT INTO original_history (video_id, kind, data, replaced_at, replaced_by, proposal_id) VALUES (?, ?, ?, ?, ?, ?)")
       .run(videoId, kind, current.data, t, adminId, proposalId);
@@ -133,7 +136,8 @@ export function listPendingProposals() {
   ).all() as (ProposalRow & { username: string })[];
   const current = db.prepare("SELECT kind, data FROM shared_analysis WHERE video_id = ?");
   return rows.map((row) => {
-    const original = Object.fromEntries((current.all(row.video_id) as { kind: string; data: string }[]).map((item) => [item.kind, parse(item.data)]));
+    const original: Record<string, unknown> = Object.fromEntries((current.all(row.video_id) as { kind: string; data: string }[]).map((item) => [item.kind, parse(item.data)]));
+    for (const kind of ["formations", "highlights"] as const) original[kind] ??= readBundledOriginal(row.video_id, kind);
     return {
       id: row.id, videoId: row.video_id, videoTitle: row.video_title, projectName: row.project_name, note: row.note,
       username: row.username, createdAt: row.created_at,
@@ -154,7 +158,9 @@ export function myPendingProposal(userId: number, videoId: string) {
 export function listOriginalHistory(limit = 50) {
   return (db.prepare(
     `SELECT h.id, h.video_id AS videoId, h.kind, h.replaced_at AS replacedAt, u.username AS replacedBy,
-            p.project_name AS projectName, p.video_title AS videoTitle
+            p.project_name AS projectName,
+            COALESCE(p.video_title, (SELECT o.video_title FROM original_proposals o
+              WHERE o.video_id = h.video_id AND o.video_title IS NOT NULL ORDER BY o.id DESC LIMIT 1)) AS videoTitle
      FROM original_history h LEFT JOIN users u ON u.id = h.replaced_by LEFT JOIN original_proposals p ON p.id = h.proposal_id
      ORDER BY h.replaced_at DESC, h.id DESC LIMIT ?`,
   ).all(limit)) as { id: number; videoId: string; kind: AnalysisKind; replacedAt: number; replacedBy: string | null; projectName: string | null; videoTitle: string | null }[];
