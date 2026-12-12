@@ -768,18 +768,19 @@ def build_identities(tracklets, target_count, sample_count):
 # Per-person paths, exits, smoothing
 # ---------------------------------------------------------------------------
 
-def _near_exit(detection, velocity=(0.0, 0.0), direction=1):
-    """Seen at the edge of the picture/stage, or heading there (direction=1: leaving, -1: arriving)."""
+def _near_exit(detection, velocity_x=0.0, direction=1):
+    """At the edge of the *picture*, or walking towards it (direction=1: leaving, -1: arriving).
+
+    "Walked off" means leaving the video frame. Standing past the marked floor
+    (common when the camera zooms out) is not leaving: those people are
+    hidden from the floor map, not gone.
+    """
     left, top, right, bottom = detection["box"]
-    if left <= 0.02 or right >= 0.98 or bottom >= 0.985:
+    if left <= 0.03 or right >= 0.97 or bottom >= 0.985:
         return True
-    x, y = detection["floor"]
-    # Where they would be one second later (leaving) / earlier (arriving).
-    ahead_x, ahead_y = x + direction * velocity[0], y + direction * velocity[1]
-    for px, py in ((x, y), (ahead_x, ahead_y)):
-        if px <= 0.16 or px >= 0.84 or py <= 0.16:
-            return True
-    return False
+    # Where the body centre would be one second later (leaving) / earlier (arriving).
+    ahead = (left + right) / 2 + direction * velocity_x
+    return ahead <= 0.04 or ahead >= 0.96
 
 
 def _in_shot(sample, detection):
@@ -818,9 +819,12 @@ def person_paths(identities, samples):
         indices = sorted(observed)
 
         def heading(index, direction):
-            """Velocity around an observation: before it when leaving, after it when arriving."""
-            window = [i for i in indices if 0 <= (index - i) * direction <= 3]
-            return _velocity(sorted((i, observed[i]) for i in window))
+            """Sideways speed in the picture around an observation (before it when leaving, after when arriving)."""
+            window = sorted(i for i in indices if 0 <= (index - i) * direction <= 3)
+            if len(window) < 2 or (window[-1] - window[0]) / TRACK_FPS < 0.6:
+                return 0.0
+            centre = [(observed[i]["box"][0] + observed[i]["box"][2]) / 2 for i in (window[0], window[-1])]
+            return (centre[1] - centre[0]) / ((window[-1] - window[0]) / TRACK_FPS)
 
         def leaves(index):
             return _near_exit(observed[index], heading(index, 1), 1)
